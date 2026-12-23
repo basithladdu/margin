@@ -1,7 +1,7 @@
 // Pure text logic: split a reply into blocks, turn markdown into the text a
 // reader sees, and find a selection inside it. No engine calls here.
 
-import type { Highlight, MarkColor } from '../types'
+import type { Highlight, MarkColor, MarksData } from '../types'
 
 /** How a run of text looks: its mark, and the markdown styling it had. */
 export type Segment = { text: string; color?: MarkColor; bold?: true; italic?: true; code?: true; head?: true }
@@ -276,4 +276,41 @@ export function overlapping(md: string, highlights: readonly Highlight[], select
 export function firstLine(md: string, n = 80): string {
   const plain = plainOf(md).replace(/\s+/g, ' ').trim()
   return plain.length > n ? plain.slice(0, n - 1) + '…' : plain
+}
+
+const idsOf = (d: MarksData) => new Set([...Object.values(d.highlights).flat().map(x => x.id), ...d.sketches.map(x => x.id)])
+
+/** Notes which marks a change took off, and forgets any that came back. */
+export function withRemoved(before: MarksData, after: MarksData): MarksData {
+  const now = idsOf(after)
+  const gone = [...idsOf(before)].filter(id => !now.has(id))
+  const removed = [...new Set([...(before.removed ?? []), ...gone])].filter(id => !now.has(id)).slice(-2000)
+  const { removed: _old, ...rest } = after
+  return removed.length ? { ...rest, removed } : rest
+}
+
+/** Undoes one change (before to after) on what is saved now, leaving other sessions' marks alone. */
+export function revert(now: MarksData, before: MarksData, after: MarksData): MarksData {
+  const back = <T extends { id: string }>(cur: readonly T[], was: readonly T[], did: readonly T[]): T[] => {
+    const same = (a?: T, b?: T) => JSON.stringify(a) === JSON.stringify(b)
+    const at = (l: readonly T[], id: string) => l.find(x => x.id === id)
+    const kept = cur.flatMap(x => {
+      if (same(at(was, x.id), at(did, x.id))) return [x]
+      const old = at(was, x.id)
+      return old ? [old] : []
+    })
+    return [...kept, ...was.filter(x => !at(did, x.id) && !at(kept, x.id))]
+  }
+  const highlights: MarksData['highlights'] = {}
+  for (const k of new Set([...Object.keys(now.highlights), ...Object.keys(before.highlights)])) {
+    const list = back(now.highlights[k] ?? [], before.highlights[k] ?? [], after.highlights[k] ?? [])
+    if (list.length) highlights[k] = list
+  }
+  const asked = (l: string[]) => l.map(id => ({ id }))
+  return {
+    ...now,
+    highlights,
+    markers: back(asked(now.markers), asked(before.markers), asked(after.markers)).map(x => x.id),
+    sketches: back(now.sketches, before.sketches, after.sketches),
+  }
 }

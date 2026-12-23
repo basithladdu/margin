@@ -1,0 +1,29 @@
+name: Something does not work
+description: Tell us what went wrong
+body:
+  - type: markdown
+    attributes:
+      value: "Please do not paste real chat text, or screenshots that show it. Issues are public."
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [The Windows app, The Claude Code mod, Installing it, Not sure]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: "1. Open ...\n2. Press ..."
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Windows version, Margin version, and `claude --version` if it is about the mod

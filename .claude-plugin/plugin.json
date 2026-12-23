@@ -1,6 +1,6 @@
 {
   "name": "margin",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Highlight Claude's replies in colour, add notes, keep a 'read up to here' marker, sketch, and browse it all in a notebook.",
   "author": {
     "name": "basithladdu",
@@ -30,7 +30,7 @@
     "rowStyle": {
       "type": "string",
       "title": "Row style",
-      "description": "full shows words on the buttons, compact shows icons only.",
+      "description": "full shows words on the buttons, compact shows fewer words.",
       "options": [
         "full",
         "compact"

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Highlight, MarkColor, MarksData, PaneView, ReplyMarks, Sketch } from '../types'
 import { sketchSvg } from './ink'
-import { assign, blockHas, firstLine, layout, overlapping } from './marks'
+import { assign, blockHas, firstLine, layout, overlapping, revert, withRemoved } from './marks'
 import type { Segment } from './marks'
 import { notebookHtml, notebookMarkdown } from './notebook'
 
@@ -21,6 +21,7 @@ const showAll = atom({ plugin: 'margin', key: 'showAll' } as const, false)
 const hidden = atom({ plugin: 'margin', key: 'hidden' } as const, false)
 const query = atom({ plugin: 'margin', key: 'query' } as const, '')
 const filter = atom({ plugin: 'margin', key: 'filter' } as const, 'all')
+const more = atom({ plugin: 'margin', key: 'more' } as const, false)
 const canUndo = atom({ plugin: 'margin', key: 'canUndo' } as const, false)
 // One member per reply: a change redraws that reply alone, so pressing a
 // button never makes the whole conversation draw again.
@@ -38,7 +39,7 @@ const COLORS: Record<MarkColor, Look> = {
 }
 const COLOR_NAMES = Object.keys(COLORS) as MarkColor[]
 const MARKER_COLOR = '#d97706'
-const HINT = 'Select text in a reply, then pick a colour. Erase takes it off. Quote asks Claude about it. /margin hide folds this row away.'
+const HINT = 'Select text in a reply, then pick a colour.'
 
 /** Text props that draw a mark: a pastel background, or a pen line. */
 function lookOf(c: MarkColor | undefined) {
@@ -65,8 +66,8 @@ const texts = new Map<string, string>()
 const order: string[] = []
 const replyStarts = new Set<string>()
 const visible = new Set<string>()
-const here = { session: '', where: '', dir: '', isWindows: false, isMac: false }
-const undoStack: MarksData[] = []
+const here = { session: '', where: '', dir: '', home: '', isWindows: false, isMac: false }
+const undoStack: { before: MarksData; after: MarksData }[] = []
 let sketchingId: string | null = null
 // The person's settings (userConfig in plugin.json), read at each load.
 const cfg = { folder: '', startHidden: false, compact: false, writeFiles: true, autoMark: false }
@@ -79,7 +80,7 @@ const short = (s: string, n: number) => {
 }
 const isMine = (x: { session?: string; requestId?: string }) =>
   (x.session !== undefined && x.session === here.session) || (x.requestId !== undefined && texts.has(x.requestId))
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+const plural = (n: number, w: string) => `${n} ${n === 1 ? w : w.replace(/y$/, 'ie') + 's'}`
 
 /** Replies drawn after the marker, counted by reply (not by text block). */
 function newSince(m: string): number {
@@ -98,6 +99,7 @@ function normalize(v: unknown): MarksData | undefined {
     highlights: o.highlights,
     markers: Array.isArray(o.markers) ? o.markers : [],
     sketches: Array.isArray(o.sketches) ? o.sketches : [],
+    ...(Array.isArray(o.removed) ? { removed: o.removed } : {}),
   }
 }
 
@@ -144,20 +146,29 @@ async function persist($: EngineInterface, d: MarksData) {
   await writeNotebook($, d)
 }
 
+/** What is saved now. Another open session may have added marks since this one last looked. */
+async function latest($: EngineInterface): Promise<MarksData> {
+  return normalize(await $.store.get(STORE_KEY)) ?? (await read($, data))
+}
+
 async function save($: EngineInterface, change: (d: MarksData) => MarksData) {
-  const before = await read($, data)
-  const after = await update($, data, change)
-  undoStack.push(before)
+  const drawn = await read($, data)
+  const before = await latest($)
+  const after = withRemoved(before, change(before))
+  await update($, data, () => after)
+  undoStack.push({ before, after })
   if (undoStack.length > 30) undoStack.shift()
   await update($, canUndo, () => true)
-  await syncReplies($, before, after)
+  await syncReplies($, drawn, after)
   await persist($, after)
   return after
 }
 
 async function undo($: EngineInterface) {
-  const prev = undoStack.pop()
-  if (!prev) return say($, 'Nothing to undo.')
+  const last = undoStack.pop()
+  if (!last) return say($, 'Nothing to undo.')
+  const now = await latest($)
+  const prev = withRemoved(now, revert(now, last.before, last.after))
   const before = await read($, data)
   await update($, data, () => prev)
   await update($, canUndo, () => undoStack.length > 0)
@@ -351,9 +362,22 @@ async function openFile($: EngineInterface, path: string) {
   }
 }
 
-async function setHidden($: EngineInterface, v: boolean) {
+/** The Margin app when it is installed, else the notebook beside this chat. */
+async function openNotebook($: EngineInterface) {
+  const app = `${here.home}/.margin/app/Margin.exe`
+  let has = false
+  try {
+    has = here.isWindows && (await $.fs.exists(app))
+  } catch {}
+  if (!has) return openPane($, 'notebook')
+  await say($, 'Opening your notebook.')
+  await openFile($, app)
+}
+
+/** Hide folds the row for this session. Only `/margin hide` keeps it folded in later ones. */
+async function setHidden($: EngineInterface, v: boolean, stay = false) {
   await update($, hidden, () => v)
-  await $.store.set(UI_KEY, { hidden: v })
+  if (!v || stay) await $.store.set(UI_KEY, { stay: v })
 }
 
 async function quote($: EngineInterface) {
@@ -392,12 +416,13 @@ export const register: Register = (on, options) => {
     here.where = e.cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'Claude Code'
     const profile = await $.env.get('USERPROFILE')
     const home = profile ?? (await $.env.get('HOME')) ?? ''
+    here.home = home.replace(/\\/g, '/')
     here.isWindows = profile !== undefined
     here.isMac = !here.isWindows && home.startsWith('/Users/')
     const fallback = home ? `${home.replace(/\\/g, '/')}/Documents/Margin Notebook` : ''
     here.dir = cfg.folder ? cfg.folder.replace(/\\/g, '/') : fallback
-    const ui = (await $.store.get(UI_KEY)) as { hidden?: boolean } | undefined
-    await update($, hidden, () => (typeof ui?.hidden === 'boolean' ? ui.hidden : cfg.startHidden))
+    const ui = (await $.store.get(UI_KEY)) as { stay?: boolean } | undefined
+    await update($, hidden, () => (typeof ui?.stay === 'boolean' ? ui.stay : cfg.startHidden))
     await $.command.register({
       name: 'margin',
       description: 'Margin: open the notebook, or hide/show the row above the prompt',
@@ -419,8 +444,8 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'margin' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
     if (arg === 'hide' || arg === 'off') {
-      await setHidden($, true)
-      return { text: 'Margin row hidden. /margin show brings it back.' }
+      await setHidden($, true, true)
+      return { text: 'Margin row hidden, also in new sessions. /margin show brings it back.' }
     }
     if (arg === 'show' || arg === 'on') {
       await setHidden($, false)
@@ -428,7 +453,7 @@ export const register: Register = (on, options) => {
     }
     if (arg === 'toggle') {
       const now = !(await read($, hidden))
-      await setHidden($, now)
+      await setHidden($, now, true)
       return { text: now ? 'Margin row hidden.' : 'Margin row shown.' }
     }
     if (arg === 'undo') {
@@ -504,7 +529,7 @@ export const register: Register = (on, options) => {
                 </Text>
                 {p.notes.map(hl => (
                   <Text size="footnote" dimColor italic>
-                    ✎ {hl.note}
+                    {hl.note}
                   </Text>
                 ))}
               </Box>
@@ -519,7 +544,7 @@ export const register: Register = (on, options) => {
         {Svg ? (
           <Svg source={sketchSvg(s, { paper: '#fffdf8' })} alt="Your sketch" width={Math.min(420, Math.max(160, s.w * 4))} />
         ) : (
-          <Text dimColor>✏️ Your sketch (open /margin to see it)</Text>
+          <Text dimColor>Your sketch (open /margin to see it)</Text>
         )}
         <Box flexDirection="row" gap="sm">
           <Button key={`skdel-${s.id}`} label="Remove sketch" dimColor onPress={() => removeSketch($, s.id)} />
@@ -536,7 +561,7 @@ export const register: Register = (on, options) => {
     const marker = marks.isMarked && (
       <Box flexDirection="row" alignItems="center" gap="sm" marginTop="sm">
         <Text color={MARKER_COLOR} weight="semibold">
-          ── 📍 You stopped reading here ──
+          You stopped reading here
         </Text>
         <Button key="margin-unmark" label="Clear" dimColor onPress={() => clearMark($)} />
       </Box>
@@ -565,12 +590,18 @@ export const register: Register = (on, options) => {
     const fresh = m ? newSince(m) : 0
     const open = mine.find(x => x.id === noteFor)
     const small = cfg.compact
+    const wide = await read($, more)
+    const swatch = (c: MarkColor) => (
+      <Button key={`hl-${c}`} hotkey={COLORS[c].key} onPress={() => highlight($, c)}>
+        <Text {...lookOf(c)}>{COLORS[c].bg && (small || e.surface !== 'terminal') ? '    ' : ` ${COLORS[c].label} `}</Text>
+      </Button>
+    )
 
     if (await read($, hidden)) {
       return (
         <Box flexDirection="row" alignItems="center" gap="sm">
-          <Button key="show" label="🖍 Margin" dimColor onPress={() => setHidden($, false)} />
-          {m && <Button key="resume" label={fresh ? `📍 ${plural(fresh, 'new reply')}` : '📍 Resume'} dimColor onPress={() => resume($)} />}
+          <Button key="show" label="Show Margin" onPress={() => setHidden($, false)} />
+          {m && <Button key="resume" label={fresh ? `Resume (${plural(fresh, 'new reply')})` : 'Resume'} dimColor onPress={() => resume($)} />}
         </Box>
       )
     }
@@ -578,30 +609,24 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column" gap="xs">
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-          {COLOR_NAMES.map(c => (
-            <Button key={`hl-${c}`} hotkey={COLORS[c].key} onPress={() => highlight($, c)}>
-              <Text {...lookOf(c)}>{small ? (COLORS[c].bg ? '   ' : c === 'underline' ? ' U ' : ' S ') : ` ${COLORS[c].label} `}</Text>
-            </Button>
-          ))}
-          <Button key="erase" hotkey="e" label={small ? '⌫' : 'Erase'} dimColor onPress={() => erase($)} />
-          {undoable && <Button key="undo" hotkey="u" label={small ? '↶' : '↶ Undo'} dimColor onPress={() => undo($)} />}
-          <Text dimColor>│</Text>
-          <Button key="mark" hotkey="m" label={small ? '📍' : '📍 Mark read here'} onPress={() => markHere($)} />
-          {m && (
-            <Button
-              key="resume"
-              hotkey="r"
-              label={small ? `↩${fresh ? ` ${fresh}` : ''}` : fresh ? `Resume (${plural(fresh, 'new reply')})` : 'Resume'}
-              onPress={() => resume($)}
-            />
-          )}
-          {m && <Button key="unmark" label={small ? '✕📍' : 'Clear mark'} dimColor onPress={() => clearMark($)} />}
-          <Text dimColor>│</Text>
-          <Button key="quote" hotkey="q" label={small ? '❝' : '❝ Quote'} onPress={() => quote($)} />
-          <Button key="sketch" hotkey="s" label={small ? '✏️' : sketchingId ? '✏️ Close sketch' : '✏️ Sketch here'} onPress={() => startSketch($)} />
-          <Button key="notebook" hotkey="n" label={`📓${small ? '' : ' Notebook'}${mine.length ? ` (${mine.length})` : ''}`} onPress={() => openPane($, 'notebook')} />
-          <Button key="hide" label="Hide Margin" role="dismiss" dimColor onPress={() => setHidden($, true)} />
+          {COLOR_NAMES.filter(c => COLORS[c].bg).map(swatch)}
+          <Button key="sketch" hotkey="s" label={sketchingId ? 'Close sketch' : 'Sketch'} onPress={() => startSketch($)} />
+          <Button key="mark" hotkey="m" label={small ? 'Stop' : 'Stopped here'} onPress={() => markHere($)} />
+          {m && <Button key="resume" hotkey="r" label={fresh ? `Resume (${small ? fresh : plural(fresh, 'new reply')})` : 'Resume'} onPress={() => resume($)} />}
+          {undoable && <Button key="undo" hotkey="u" label="Undo" dimColor onPress={() => undo($)} />}
+          <Button key="more" label={wide ? 'Less' : 'More'} dimColor onPress={() => update($, more, x => !x)} />
+          <Button key="notebook" hotkey="n" label={`Notebook${mine.length ? ` (${mine.length})` : ''}`} onPress={() => openNotebook($)} />
+          <Button key="hide" label="Hide" role="dismiss" dimColor onPress={() => setHidden($, true)} />
         </Box>
+        {wide && (
+          <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+            {COLOR_NAMES.filter(c => !COLORS[c].bg).map(swatch)}
+            <Button key="erase" hotkey="e" label="Erase" onPress={() => erase($)} />
+            <Button key="quote" hotkey="q" label="Quote" onPress={() => quote($)} />
+            <Button key="pane" label="Notes in this chat" onPress={() => openPane($, 'notebook')} />
+            {m && <Button key="unmark" label="Clear mark" onPress={() => clearMark($)} />}
+          </Box>
+        )}
         {open && (
           <Box flexDirection="row" alignItems="center" gap="sm">
             <Input
@@ -634,8 +659,8 @@ export const register: Register = (on, options) => {
 
     const tabs = (
       <Box flexDirection="row" gap="sm" flexWrap="wrap">
-        <Button key="tab-notebook" label="📓 Notebook" variant={v === 'notebook' ? 'primary' : 'secondary'} onPress={() => update($, view, () => 'notebook')} />
-        <Button key="tab-resume" label="📍 Resume" variant={v === 'resume' ? 'primary' : 'secondary'} onPress={() => update($, view, () => 'resume')} />
+        <Button key="tab-notebook" label="Notebook" variant={v === 'notebook' ? 'primary' : 'secondary'} onPress={() => update($, view, () => 'notebook')} />
+        <Button key="tab-resume" label="Resume" variant={v === 'resume' ? 'primary' : 'secondary'} onPress={() => update($, view, () => 'resume')} />
       </Box>
     )
 
@@ -656,7 +681,7 @@ export const register: Register = (on, options) => {
                 </Text>
                 {p.notes.map(hl => (
                   <Text dimColor italic>
-                    ✎ {hl.note}
+                    {hl.note}
                   </Text>
                 ))}
               </Box>
@@ -676,7 +701,7 @@ export const register: Register = (on, options) => {
           ) : (
             <Text dimColor>That reply isn't in this session's view. Its highlights are still in your notebook.</Text>
           )}
-          {id && <Button key="reply-mark" label="📍 Read up to here" dimColor onPress={() => setMarker($, id)} />}
+          {id && <Button key="reply-mark" label="Read up to here" dimColor onPress={() => setMarker($, id)} />}
         </Box>
       )
     }
@@ -686,7 +711,7 @@ export const register: Register = (on, options) => {
         return (
           <Box flexDirection="column" gap="sm">
             {tabs}
-            <Text dimColor>No marker yet. Press "📍 Mark read here" above the prompt when you stop reading.</Text>
+            <Text dimColor>No marker yet. Press Stopped here above the prompt when you stop reading.</Text>
           </Box>
         )
       }
@@ -704,7 +729,7 @@ export const register: Register = (on, options) => {
             after.map(id => (
               <Box flexDirection="column" key={`after-${id}`} gap="xs">
                 {drawReply(id)}
-                <Button key={`mark-${id}`} label="📍 Read up to here" dimColor onPress={() => setMarker($, id)} />
+                <Button key={`mark-${id}`} label="Read up to here" dimColor onPress={() => setMarker($, id)} />
               </Box>
             ))
           )}
@@ -727,15 +752,15 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" gap="sm">
         {tabs}
         <Text dimColor>
-          {plural(list.length, 'highlight')} · {plural(notes, 'note')} · {plural(sketches.length, 'sketch')}
-          {all ? ' · all sessions' : ' · this session'}
+          {plural(list.length, 'highlight')}, {plural(notes, 'note')}, {sketches.length === 1 ? '1 sketch' : `${sketches.length} sketches`}
+          {all ? ' in all sessions' : ' in this session'}
         </Text>
         <Input key="search" placeholder="Search highlights, notes, #tags" value={q} onInput={x => update($, query, () => x)} onSubmit={x => update($, query, () => x)} />
         <Box flexDirection="row" gap="xs" flexWrap="wrap" alignItems="center">
           <Button key="f-all" label="All" variant={only === 'all' ? 'primary' : 'secondary'} onPress={() => update($, filter, () => 'all')} />
           {COLOR_NAMES.map(c => (
             <Button key={`f-${c}`} onPress={() => update($, filter, x => (x === c ? 'all' : c))}>
-              <Text {...lookOf(c)}>{only === c ? ` ✓ ${COLORS[c].label} ` : ` ${COLORS[c].label} `}</Text>
+              <Text {...lookOf(c)}>{only === c ? ` [${COLORS[c].label}] ` : ` ${COLORS[c].label} `}</Text>
             </Button>
           ))}
         </Box>
@@ -745,7 +770,7 @@ export const register: Register = (on, options) => {
           {here.dir && cfg.writeFiles && <Button key="open-html" label="Open notebook in browser" dimColor onPress={() => openFile($, `${here.dir}/index.html`)} />}
           {here.dir && cfg.writeFiles && <Button key="open-dir" label="Open folder" dimColor onPress={() => openFile($, here.dir)} />}
         </Box>
-        {m && <Text color={MARKER_COLOR}>📍 Marker on: {firstLine(texts.get(m) ?? '', width - 12)}</Text>}
+        {m && <Text color={MARKER_COLOR}>You stopped at: {firstLine(texts.get(m) ?? '', width - 12)}</Text>}
         {list.length === 0 && sketches.length === 0 && (
           <Text dimColor>{q || only !== 'all' ? 'Nothing matches. Clear the search or the filter.' : 'Nothing yet. Select text in a reply, then pick a colour above the prompt.'}</Text>
         )}
@@ -753,7 +778,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column" key={`row-${hl.id}`}>
             {hl.context && (
               <Text dimColor size="caption">
-                {all && hl.where ? `${hl.where} · ` : ''}from: {short(hl.context, width)}
+                {all && hl.where ? `${hl.where}, ` : ''}from: {short(hl.context, width)}
               </Text>
             )}
             <Text>
@@ -761,7 +786,7 @@ export const register: Register = (on, options) => {
             </Text>
             {hl.note && (
               <Text dimColor italic>
-                ✎ {hl.note}
+                {hl.note}
               </Text>
             )}
             <Box flexDirection="row" gap="sm">
@@ -787,7 +812,7 @@ export const register: Register = (on, options) => {
             {Svg ? (
               <Svg source={sketchSvg(s, { paper: '#ffffff' })} alt="A sketch" width={Math.min(360, width * 7)} />
             ) : (
-              <Text dimColor>✏️ Sketch saved {new Date(s.at).toISOString().slice(0, 16).replace('T', ' ')} (open the notebook in a browser to see it)</Text>
+              <Text dimColor>Sketch saved {new Date(s.at).toISOString().slice(0, 16).replace('T', ' ')} (open the notebook in a browser to see it)</Text>
             )}
             <Button key={`pskdel-${s.id}`} label="Remove sketch" dimColor onPress={() => removeSketch($, s.id)} />
           </Box>

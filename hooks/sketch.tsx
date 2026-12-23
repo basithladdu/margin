@@ -39,7 +39,7 @@ const MIN_STEP = 0.75 // dots between kept samples
 const ERASE_RADIUS = 2 // dots
 const HISTORY = 40
 const POST_BUDGET = 12000 // numbers in one save, well inside a post's bounds
-const HINT = 'Drag to draw · pick an ink · Save keeps it under this reply'
+const HINT = 'Drag to draw. Save keeps it under this reply.'
 
 const INIT: Pad = {
   strokes: [],
@@ -287,12 +287,12 @@ const SketchPad: ClientModule<{ rows?: number }, Pad> = (props, surface) => {
   const status = pad.isNudged
     ? 'Draw something first, then Save.'
     : pad.isErasing
-      ? 'Eraser: drag across a stroke to remove it · pick an ink to draw again'
+      ? 'Drag across a stroke to remove it. Pick an ink to draw again.'
       : isEmpty
         ? pad.saved
           ? 'Saved under this reply. Draw another, or Close.'
           : HINT
-        : `${count} ${count === 1 ? 'stroke' : 'strokes'} · Save keeps it under this reply`
+        : `${count} ${count === 1 ? 'stroke' : 'strokes'}. Save keeps it under this reply.`
 
   return (
     <Box flexDirection="column" gap="xs">
@@ -318,7 +318,7 @@ const SketchPad: ClientModule<{ rows?: number }, Pad> = (props, surface) => {
           })}
           <Button
             key="pad-eraser"
-            label={pad.isErasing ? '◉ Eraser' : 'Eraser'}
+            label={pad.isErasing ? 'Eraser (on)' : 'Eraser'}
             dimColor={!pad.isErasing}
             onPress={() => surface.setState({ ...commit(pad), isErasing: !pad.isErasing, eraseAt: null })}
           />
