@@ -41,6 +41,8 @@ export type MarksData = {
   /** Reply blocks that carry a "read up to here" marker (one per session). */
   markers: string[]
   sketches: Sketch[]
+  /** Ids of highlights and sketches taken off, so the Margin app takes them off too. */
+  removed?: string[]
 }
 
 /** What one reply draws from: its highlights, marker and sketches. */
@@ -74,6 +76,8 @@ declare module 'claude-code' {
       /** Notebook search text and colour filter ('all' or a MarkColor). */
       query: string
       filter: string
+      /** The less used buttons are showing. */
+      more: boolean
       /** An Undo is available for the last change. */
       canUndo: boolean
     }

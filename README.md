@@ -1,59 +1,65 @@
 <p align="center"><img src="docs/logo.png" width="96" alt="Margin"></p>
 
 <h1 align="center">Margin</h1>
-<p align="center"><b>Claude writes a lot. Mark what matters.</b></p>
-<p align="center">A free highlighter, notes and "read up to here" marker for Claude Code &nbsp;·&nbsp; <a href="https://margin.wedevit.in">margin.wedevit.in</a> (try it in the browser)</p>
+<p align="center"><b>One notebook for what matters in your AI chats.</b></p>
+<p align="center">Highlights, notes and drawings from Claude Code, Codex, T3 Code and Antigravity, on your own computer. Free and open source.</p>
 
-![Margin in a Claude Code reply](docs/demo.png)
+![The Margin notebook, with made-up chats](docs/app.jpg)
 
-Long replies are great until you lose your place, or can't find the one line that mattered. Margin adds a pen and a bookmark to Claude Code:
+Margin has two parts. Use one or both.
 
-- **Highlight** any part of a reply in yellow, green, pink, blue or orange, or mark it with an underline or a strike. Bold, italics and code keep their look.
-- **↶ Undo** your last change, any time.
-- **Pin a note** to a highlight. It shows under the paragraph.
-- **📍 Mark read here** drops a marker where you stopped. **Resume** shows everything after it. **Clear** takes it off.
-- **✏️ Sketch here** opens a drawing pad right under the reply, in the chat. Pick an ink, draw, Save, and the sketch stays under that reply. Strokes are smoothed into clean SVGs with [perfect-freehand](https://github.com/steveruizok/perfect-freehand).
-- **❝ Quote** drops what you selected into the prompt, so you can ask Claude about exactly that.
-- **📓 Notebook** keeps it all, per session or across every session. Search it, filter by colour, copy it as Markdown, and browse it as a web page.
-- **Hide it** when you don't need it. The row folds down to one small button.
+1. **The app (Windows).** It lists the chats from all four apps in one place. Select a sentence, pick a colour, and it lands in your notebook with a link back to its chat.
+2. **The Claude Code mod.** It puts the colours, notes and sketch pad inside Claude Code itself. What you mark there shows up in the app.
 
-Works in the **Claude desktop app (Code tab)** and in **the terminal**. Everything stays on your computer.
+## Install
 
-## Install (about a minute)
+**The app:** download `Margin.exe` from [Releases](https://github.com/basithladdu/margin/releases) and open it. It adds itself to the Start menu. Next time, open Margin from there.
 
-You need [Claude Code](https://claude.com/claude-code). Then, in a terminal:
+Windows may say it does not know the publisher, because the file is not signed. Choose **More info**, then **Run anyway**, or [build it yourself](#build-it-yourself).
+
+**The Claude Code mod:** in a terminal, then start a new session:
 
 ```bash
 claude plugin marketplace add basithladdu/margin
 claude plugin install margin@margin
 ```
 
-Or at the prompt of a terminal Claude Code session (say **y**, then pick a scope):
+Already have the mod? Run `claude plugin update margin@margin`. Your old highlights, notes and sketches stay, and the app brings them in.
 
-```
-/plugin install margin --marketplace basithladdu/margin
-```
+## What works where
 
-Start a new session (in the desktop app too). The Margin row shows up above the prompt.
+| | Claude Code | Codex | T3 Code | Antigravity |
+|---|---|---|---|---|
+| Read its chats in Margin and highlight them | Yes | Yes | Yes | Yes |
+| Copy text in the app itself, press the shortcut, keep it | Yes | Yes | Yes | Yes |
+| Go from a highlight back to the passage, in Margin | Yes | Yes | Yes | Yes |
+| Open that same chat in its own app | Yes, in a terminal | Yes | Opens the app only | Opens the app only |
+| Highlight inside the app itself | Yes, with the mod | No | No | No |
 
-> Mods are a new part of Claude Code. If the row doesn't appear, update Claude Code (`claude update`) and start a new session.
+Codex, T3 Code and Antigravity do not let anyone add buttons to their windows, and Margin does not patch other apps. That is what the shortcut is for: copy a sentence, press **Ctrl+Alt+H**, and Margin finds the chat it came from. It works while Margin is open, for your 24 most recent chats. If another program owns that shortcut, Margin picks another and shows it on the Chats page.
 
-## How to use it
+The app is for Windows. The mod runs wherever Claude Code runs on your own computer: the desktop app's Code tab and the terminal. It does not load in cloud, SSH or WSL sessions.
+
+## The notebook
+
+- Notebooks on the left, sections on top, pages on the right. Each chat gets its own page, filed under its project, so there is nothing to sort.
+- Type anywhere on a page. `[ ]` and a space makes a checkbox.
+- Pen, highlighter, eraser and sticky notes sit at the bottom. **Undo** takes back the last change.
+- **Just the page** hides everything else. Esc brings it back.
+- **Find** searches every notebook.
+- Double-click a notebook or section to rename it. Right-click for its colour.
+
+## In Claude Code
 
 | You want to | Do this |
 |---|---|
-| Highlight | Select text in a reply, press a colour (keys `1` to `5` while the row has focus) |
-| Add a note | After highlighting, type in the **Note** field and press Enter |
-| Remove a highlight | Select it and press **Erase**, press the same colour again, or **Remove** in the notebook |
-| Mark where you stopped | Select a word in the reply you stopped at, press **📍 Mark read here** |
-| Pick up again | **Resume** shows the replies after your marker |
-| Remove the marker | **Clear** on the marker line, or **Clear mark** above the prompt |
-| Ask Claude about a bit | Select it, press **❝ Quote**, type your question |
-| See everything | **📓 Notebook**, or type `/margin`. Search, filter by colour, **Copy as Markdown** |
-| Hide the row | The **✕** at the end of the row, or `/margin hide`. Bring it back with **🖍 Margin** or `/margin show` |
-| Draw under a reply | Select a word in it, press **✏️ Sketch here**, drag, **Save** |
-| Undo | **↶ Undo**, `u`, or `/margin undo` |
-| Know what's new | **Resume (3 new replies)** counts what came after your marker |
+| Highlight | Select text in a reply, press a colour |
+| Add a note | After highlighting, type in **Note** and press Enter |
+| Draw under a reply | Select a word in it, press **Sketch**, draw, **Save** |
+| Mark where you stopped reading | **Stopped here**. **Resume** shows what came after |
+| Underline, strike, erase, quote | **More** |
+| See everything | **Notebook** opens the app, or the notes beside the chat when the app is not installed |
+| Hide the row | **Hide**, or `/margin hide`. `/margin show` brings it back |
 
 ## Settings
 
@@ -61,59 +67,53 @@ Change these in Claude Code's config (`/config`, or `pluginConfigs` in `~/.claud
 
 | Setting | What it does | Default |
 |---|---|---|
-| `rowStyle` | `full` shows words on the buttons, `compact` shows icons only | `full` |
+| `rowStyle` | `full` shows words on the buttons, `compact` shows fewer words | `full` |
 | `startHidden` | Start with the row folded into one small button | off |
 | `notebookFolder` | Where the notebook files go | `Documents/Margin Notebook` |
 | `saveNotebook` | Write the HTML and Markdown notebook at all | on |
 | `autoMark` | Sending a message moves your marker to the latest reply | off |
 
-## Where your stuff lives
+## Where your notes live
 
-All of it is local. Nothing is sent anywhere.
+Everything stays on your computer. Margin makes no internet connections, has no account and collects nothing.
 
-- Claude Code keeps Margin's data in its own plugin store on your machine.
-- Every change is also written to **`Documents/Margin Notebook/`**:
-  - `index.html`: your notebook. Open it in any browser: search with `/`, filter by colour, #tag or project, copy or download as Markdown, print, light or dark.
-  - `notebook.md`: the same as Markdown. Point Obsidian or Logseq at the folder.
-  - `sketches/*.svg`: one file per sketch.
+- **`.margin` in your user folder** holds the app's notebook (`notebook.json`), a copy for each of the last 14 days it changed (`backups`), and a list of your chats' titles so it opens fast.
+- **Other apps' chats are only read, never changed.** The page you see is served to your own computer and needs a key made fresh each time Margin starts.
+- The mod keeps its marks in Claude Code's own plugin store, and writes a web page and a Markdown copy to `Documents/Margin Notebook`.
 
-![The Margin notebook](docs/notebook.png)
+To remove the app, run `Margin.exe --uninstall`. Your notebook stays until you delete the `.margin` folder.
 
-## Honest list
+## Good to know
 
-- A paragraph with a highlight in it is redrawn by Margin. Bold, italics, code and headings keep their look, but links in that paragraph show as plain text.
-- The desktop app doesn't let mods scroll the conversation, so **Resume** opens the rest of your reading in the side pane rather than jumping.
-- Mods can't draw on top of the reply text itself, so the pad sits right under the reply. While drawing it uses braille dots (that's what the app lets a mod draw live); saved sketches come out smooth.
-- Highlights are tied to the reply they were made on. Fork or rewind a conversation and older highlights may not follow.
+- These apps can change how they store chats in an update. If one stops showing up, your saved highlights are safe; [open an issue](https://github.com/basithladdu/margin/issues).
+- The first start reads through your old chats, which can take a minute or two if you have hundreds. After that it takes seconds.
+- Chats handed to helper agents are left out of the list.
+- In Claude Code, a paragraph with a highlight is redrawn by the mod, so links inside it show as plain text. The desktop app does not let a mod scroll, so **Resume** opens the rest beside the chat.
 
-## Build it yourself / hack on it
+## Build it yourself
 
-It's a [Claude Code mod](https://code.claude.com/docs): TypeScript files, no build step.
-
-```
-.claude-plugin/plugin.json      the manifest
-.claude-plugin/marketplace.json makes this repo installable
-hooks/register.tsx              the controls row, the redrawn replies, the notebook pane
-hooks/marks.ts                  finding a selection inside a reply
-hooks/sketch.tsx                the sketch pad (runs inside the pane)
-hooks/notebook.ts, ink.ts       the notebook page and smooth SVG sketches
-hooks/vendor/perfect-freehand/  MIT, by Steve Ruiz, unchanged
-tests/                          claude plugin test .
-site/                           margin.wedevit.in
-```
-
-Try a local copy without installing:
+The mod has no build step. The app needs [Bun](https://bun.sh) 1.3.14:
 
 ```bash
-claude --plugin-dir ./margin
-claude plugin validate ./margin
-claude plugin test ./margin
+cd app
+bun install --frozen-lockfile --ignore-scripts
+bun run build
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and ideas: [open an issue](https://github.com/basithladdu/margin/issues).
+That makes `app/dist/Margin.exe`. Tests: `bun test` in `app`, and `claude plugin test .` in the repo.
+
+```
+hooks/      the Claude Code mod
+app/src/    reading the chats, the notebook file, the local page, Windows parts
+app/ui/     the page itself
+site/       margin.wedevit.in
+mock/       the design sketch the app was built from
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). perfect-freehand is MIT, © Stephen Ruiz Ltd (see `hooks/vendor/perfect-freehand/LICENSE`).
+[MIT](LICENSE). perfect-freehand is MIT, © Stephen Ruiz Ltd (see `hooks/vendor/perfect-freehand/LICENSE`). Typing uses [Tiptap](https://github.com/ueberdosis/tiptap), MIT. The font is Atkinson Hyperlegible Next, under the SIL Open Font License (`app/ui/FONT-LICENSE.txt`).
 
 Also by us: [DuoSeat](https://github.com/basithladdu/duoseat), two people, one Windows PC, two cursors.

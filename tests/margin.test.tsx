@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import type { MarksData } from '../types'
+
 const REPLY =
   '## Plan\n\nFirst we **read the file** and then we `fix` the bug.\n\n- one item\n- two items\n\n```js\nconst x = 1\n```\n\nLast paragraph stays plain.'
 
@@ -45,7 +47,7 @@ const PANE = {
 const draws = new Map<string, number>()
 let selection: { text: string; requestId?: string } | undefined
 
-function engine(on: On) {
+function engine(on: On, store?: Map<string, unknown>) {
   on('command.register', () => ({ value: { command: 'margin' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'sess-1' }))
@@ -59,7 +61,13 @@ function engine(on: On) {
     const { Text } = $.ui.resolve(e)
     return <Text>engine draws this</Text>
   })
-  mock.store(on)
+  if (store) {
+    on('store.get', (_, e) => ({ value: store.get(e.key) }))
+    on('store.set', (_, e) => {
+      store.set(e.key, e.value)
+      return { value: undefined }
+    })
+  } else mock.store(on)
   mock.clock(on)
 }
 
@@ -95,6 +103,7 @@ test('erase takes a highlight off; a plain reply goes back to the engine', async
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await band.press({ key: 'hl-green' })
   selection = { text: 'two', requestId: 'm1' }
+  await band.press({ key: 'more' })
   await band.press({ key: 'erase' })
   expect(await band.find({ type: 'Text', text: /Removed 1 highlight/ })).toBeDefined()
   await band.unmount()
@@ -161,6 +170,7 @@ test('underline, undo, and a press redraws only the reply it touches', async ($,
   const before = draws.get('m2') ?? 0
   selection = { text: 'Last paragraph', requestId: 'm1' }
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'more' })
   await band.press({ key: 'hl-underline' })
   expect(draws.get('m2') ?? 0).toBe(before)
   const one = await $.ui.mount(msg('desktop'))
@@ -185,7 +195,7 @@ test('the row folds away and comes back, by button and by /margin', async ($, on
   await $.command.run({ command: 'margin', args: 'hide' } as never)
   expect(await band.find({ key: 'show' })).toBeDefined()
   await $.command.run({ command: 'margin', args: 'show' } as never)
-  expect(await band.find({ key: 'quote' })).toBeDefined()
+  expect(await band.find({ key: 'sketch' })).toBeDefined()
   await band.unmount()
 })
 
@@ -202,6 +212,7 @@ test('quote puts the selection in the prompt; search filters the notebook', asyn
 
   selection = { text: 'one item', requestId: 'm1' }
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'more' })
   await band.press({ key: 'quote' })
   expect(filled).toBe('> one item\n\n')
   await band.press({ key: 'hl-blue' })
@@ -226,7 +237,29 @@ test('compact rows and a hidden start follow the settings', { options: { rowStyl
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ key: 'show' })).toBeDefined()
   await band.press({ key: 'show' })
-  expect(await band.find({ type: 'Button', text: /Mark read here/ })).toBeUndefined()
+  expect(await band.find({ type: 'Button', text: /Stopped here/ })).toBeUndefined()
   expect(await band.find({ key: 'mark' })).toBeDefined()
+  await band.unmount()
+})
+
+test('marks saved by another open session are kept, also through undo', async ($, on) => {
+  const store = new Map<string, unknown>()
+  engine(on, store)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r = await $.ui.mount(msg('desktop'))
+  await r.unmount()
+  const theirs = { id: 'other-1', requestId: 'zz', text: 'made elsewhere', color: 'pink', at: 1, session: 'sess-2' }
+  store.set('margin-v1', { highlights: { zz: [theirs] }, markers: [], sketches: [] })
+  selection = { text: 'one item', requestId: 'm1' }
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'hl-green' })
+  const both = store.get('margin-v1') as MarksData
+  expect(both.highlights.zz).toHaveLength(1)
+  expect(both.highlights.m1).toHaveLength(1)
+  await band.press({ key: 'undo' })
+  const left = store.get('margin-v1') as MarksData
+  expect(left.highlights.zz).toHaveLength(1)
+  expect(left.highlights.m1).toBeUndefined()
+  expect(left.removed).toEqual([both.highlights.m1![0]!.id])
   await band.unmount()
 })

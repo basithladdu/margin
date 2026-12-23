@@ -1,0 +1,79 @@
+import { expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { apply, chatKey, find, fresh, newId, page, pageFor, toMarkdown, type Op } from '../src/model'
+import { Library } from '../src/readers'
+import { bringIn, markFiles, Store } from '../src/store'
+import { AG, CLAUDE, CODEX, home, T3 } from './fixture'
+
+setDefaultTimeout(30000) // a busy disk is not a failure
+
+test('reads the chats of all four apps and leaves helper and duplicate chats out', async () => {
+  const lib = new Library(home())
+  await lib.refresh()
+  expect(Object.fromEntries(lib.chats().map(c => [c.app, [c.id, c.title, c.project]]))).toEqual({
+    claude: [CLAUDE, 'Route data on the phone', 'bus-tracker'], codex: [CODEX, 'Arrival time accuracy', 'bus-tracker'],
+    t3: [T3, 'Map tiles', 'maps'], antigravity: [AG, 'Stop names overflow', ''],
+  })
+  expect(lib.chats().length).toBe(4)
+  expect((await lib.read('claude', CLAUDE))!.map(m => m.text)[0]).toBe('What should we keep on the phone?')
+  expect((await lib.read('claude', CLAUDE))!.length).toBe(2)
+  expect((await lib.read('codex', CODEX))!.map(m => m.who)).toEqual(['me', 'bot'])
+  expect((await lib.read('t3', T3))![0]!.text).toContain('40 MB')
+  expect((await lib.read('antigravity', AG))!.map(m => m.text)).toEqual(['Stop names overflow', 'Let the name wrap to two lines first.'])
+  expect(await lib.read('claude', '../../secret')).toBeNull()
+})
+test('a computer with none of the apps gives an empty list', async () => {
+  const lib = new Library(join(home(), 'nobody'))
+  await lib.refresh()
+  expect(lib.chats()).toEqual([])
+})
+test('finds where copied text came from, ignoring Markdown marks', async () => {
+  const lib = new Library(home())
+  await lib.refresh()
+  expect((await lib.locate('Cache the route shapes\non the phone'))?.chat.app).toBe('claude')
+  expect(await lib.locate('words that are in no chat at all')).toBeNull()
+})
+test('every change can be undone, and a bad batch changes nothing', () => {
+  const s = fresh(), sec = s.books[1]!.sections[0]!, p = sec.pages[0]!, before = JSON.stringify(s)
+  const x = { id: newId(), k: 'tx', text: 'hello', at: 1 }
+  const steps: Op[] = [
+    { op: 'add', kind: 'item', in: p.id, value: x }, { op: 'set', kind: 'item', id: x.id, patch: { text: 'bye' } },
+    { op: 'add', kind: 'page', in: sec.id, value: page('Second') }, { op: 'move', id: p.id, to: sec.id },
+    { op: 'batch', ops: [{ op: 'set', kind: 'page', id: p.id, patch: { sub: true } }, { op: 'del', kind: 'page', id: p.id }] },
+  ]
+  const back = steps.map(o => apply(s, o)).reverse()
+  expect(find(s, 'page', p.id)).toBeNull()
+  for (const o of back) apply(s, o)
+  expect(JSON.parse(JSON.stringify(s))).toEqual(JSON.parse(before))
+  expect(() => apply(s, { op: 'batch', ops: [{ op: 'del', kind: 'page', id: p.id }, { op: 'del', kind: 'page', id: 'nope' }] })).toThrow()
+  expect(JSON.parse(JSON.stringify(s))).toEqual(JSON.parse(before))
+  expect(() => apply(s, { op: 'set', kind: 'book', id: s.books[0]!.id, patch: { color: 'red;background:url(x)' } })).toThrow()
+  expect(() => apply(s, { op: 'set', kind: 'book', id: s.books[0]!.id, patch: { id: 'x' } })).toThrow()
+})
+test('Margin 0.4 marks carry over once, with notes and sketches', () => {
+  const h = home(), s = fresh(), raw = JSON.parse(readFileSync(markFiles(h)[0]!, 'utf8'))
+  const chat = (id: string, where: string) => ({ app: 'claude' as const, id, title: 'Route data on the phone', project: where })
+  expect(bringIn(s, raw, chat)).toBe(2)
+  expect(bringIn(s, raw, chat)).toBe(0)
+  const p = pageFor(s, chat(CLAUDE, 'bus-tracker'))
+  expect(p.items.map(x => x.k)).toEqual(['hl', 'sk'])
+  expect(toMarkdown(p)).toContain('Check the size #maps')
+  // Deleting it here is final; erasing it in Claude Code removes it only when named.
+  bringIn(s, { highlights: {}, sketches: [] }, chat)
+  expect(p.items.length).toBe(2)
+  bringIn(s, { highlights: {}, sketches: raw['margin-v1'].sketches, removed: ['h1'] }, chat)
+  expect(p.items.map(x => x.k)).toEqual(['sk'])
+  expect(chatKey('claude', CLAUDE)).toBe(p.chat!)
+})
+test('a damaged notebook is set aside and yesterday’s copy is used', () => {
+  const dir = join(home(), '.margin'), a = new Store(dir)
+  a.change({ op: 'set', kind: 'book', id: a.state.books[1]!.id, patch: { name: 'Kept' } })
+  a.flush()
+  writeFileSync(a.file, '{"v":1,"boo')
+  const b = new Store(dir)
+  expect(b.state.books[1]!.name).toBe('Kept')
+  expect(b.notice).toContain('could not be read')
+  expect(readdirSync(dir).some(f => f.startsWith('notebook.unreadable'))).toBe(true)
+  expect(existsSync(b.file)).toBe(false)
+})

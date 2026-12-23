@@ -1,0 +1,19 @@
+{
+  "name": "margin-notebook",
+  "version": "0.5.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "dev": "bun build.ts --page && bun src/main.ts",
+    "build": "bun build.ts"
+  },
+  "devDependencies": {
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-list": "3.35.3",
+    "@tiptap/extensions": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3"
+  }
+}

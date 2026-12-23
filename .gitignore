@@ -3,3 +3,5 @@ site/.wrangler/
 node_modules/
 *.log
 .DS_Store
+app/node_modules/
+app/dist/
