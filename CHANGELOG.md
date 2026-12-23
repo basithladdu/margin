@@ -1,6 +1,6 @@
 # Changes
 
-## 0.5.0, not released yet
+## 0.5.0, 24 December 2026
 
 **New**
 - A Windows app that keeps highlights, notes and drawings from Claude Code, Codex, T3 Code and Antigravity in one notebook.
