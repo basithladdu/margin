@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import page from '../dist/index.html' with { type: 'text' }
@@ -54,14 +54,22 @@ try {
 
 const store = new Store(dir)
 const cacheFile = join(dir, 'chats.json')
-let cache = {}
+let last: any = {}
 try {
-  if (existsSync(cacheFile)) cache = JSON.parse(readFileSync(cacheFile, 'utf8'))
+  if (existsSync(cacheFile)) last = JSON.parse(readFileSync(cacheFile, 'utf8'))
 } catch {}
-const library = new Library(home, cache)
+const library = last.v === 2 ? new Library(home, last.files, last.rows, last.spots) : new Library(home)
+let saved = ''
+const remember = () => {
+  const s = JSON.stringify({ v: 2, files: library.cache, rows: [...library.rows.values()], spots: library.lines.spots })
+  if (s === saved) return
+  writeFileSync(cacheFile + '.tmp', (saved = s))
+  renameSync(cacheFile + '.tmp', cacheFile)
+}
 const key = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('hex')
 
-const shortcut = onShortcut(async text => {
+let shortcut = { name: '', stop() {} }
+const listen = () => onShortcut(async text => {
   try {
     const hit = await library.locate(text)
     if (!hit) return app.tell({ error: text.trim() ? 'That copied text is not in a recent chat.' : 'Copy some text from a chat first.' })
@@ -73,6 +81,7 @@ const shortcut = onShortcut(async text => {
 const app = serve({ store, library, page: page as unknown as string, key, version, openChat, shortcut: () => shortcut.name, quit: () => stop() })
 writeFileSync(lock, JSON.stringify({ port: app.server.port, key, pid: process.pid }))
 void show(app.url)
+shortcut = listen()
 
 // Opening a downloaded Margin.exe puts it in place and on the Start menu.
 if (!installed() && !has('--portable')) void install().catch(e => app.tell({ error: `Margin works, but could not add itself to the Start menu: ${e.message}` }))
@@ -97,7 +106,8 @@ const marks = () => {
 
 const stop = () => {
   shortcut.stop()
-  store.flush()
+  store.flush(true)
+  if (library.ready) remember()
   try {
     if (JSON.parse(readFileSync(lock, 'utf8')).key === key) rmSync(lock)
   } catch {}
@@ -107,9 +117,11 @@ process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 
 await library.refresh()
-writeFileSync(cacheFile, JSON.stringify(library.cache))
+remember()
 marks()
 setInterval(marks, 2500)
+// Once the list is up, learn where the messages are, so opening and searching is quick.
+void Bun.sleep(400).then(() => library.refresh()).then(() => library.learn()).then(remember).catch(() => {})
 // The page asks for news every few seconds. When it is closed, Margin closes too.
 let tick = Date.now()
 setInterval(() => {

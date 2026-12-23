@@ -374,9 +374,10 @@ async function openNotebook($: EngineInterface) {
   await openFile($, app)
 }
 
-async function setHidden($: EngineInterface, v: boolean) {
+/** Hide folds the row for this session. Only `/margin hide` keeps it folded in later ones. */
+async function setHidden($: EngineInterface, v: boolean, stay = false) {
   await update($, hidden, () => v)
-  await $.store.set(UI_KEY, { hidden: v })
+  if (!v || stay) await $.store.set(UI_KEY, { stay: v })
 }
 
 async function quote($: EngineInterface) {
@@ -420,8 +421,8 @@ export const register: Register = (on, options) => {
     here.isMac = !here.isWindows && home.startsWith('/Users/')
     const fallback = home ? `${home.replace(/\\/g, '/')}/Documents/Margin Notebook` : ''
     here.dir = cfg.folder ? cfg.folder.replace(/\\/g, '/') : fallback
-    const ui = (await $.store.get(UI_KEY)) as { hidden?: boolean } | undefined
-    await update($, hidden, () => (typeof ui?.hidden === 'boolean' ? ui.hidden : cfg.startHidden))
+    const ui = (await $.store.get(UI_KEY)) as { stay?: boolean } | undefined
+    await update($, hidden, () => (typeof ui?.stay === 'boolean' ? ui.stay : cfg.startHidden))
     await $.command.register({
       name: 'margin',
       description: 'Margin: open the notebook, or hide/show the row above the prompt',
@@ -443,8 +444,8 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'margin' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
     if (arg === 'hide' || arg === 'off') {
-      await setHidden($, true)
-      return { text: 'Margin row hidden. /margin show brings it back.' }
+      await setHidden($, true, true)
+      return { text: 'Margin row hidden, also in new sessions. /margin show brings it back.' }
     }
     if (arg === 'show' || arg === 'on') {
       await setHidden($, false)
@@ -452,7 +453,7 @@ export const register: Register = (on, options) => {
     }
     if (arg === 'toggle') {
       const now = !(await read($, hidden))
-      await setHidden($, now)
+      await setHidden($, now, true)
       return { text: now ? 'Margin row hidden.' : 'Margin row shown.' }
     }
     if (arg === 'undo') {
@@ -599,7 +600,7 @@ export const register: Register = (on, options) => {
     if (await read($, hidden)) {
       return (
         <Box flexDirection="row" alignItems="center" gap="sm">
-          <Button key="show" label="Margin" dimColor onPress={() => setHidden($, false)} />
+          <Button key="show" label="Show Margin" onPress={() => setHidden($, false)} />
           {m && <Button key="resume" label={fresh ? `Resume (${plural(fresh, 'new reply')})` : 'Resume'} dimColor onPress={() => resume($)} />}
         </Box>
       )

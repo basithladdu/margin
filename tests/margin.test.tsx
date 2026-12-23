@@ -196,6 +196,13 @@ test('the row folds away and comes back, by button and by /margin', async ($, on
   expect(await band.find({ key: 'show' })).toBeDefined()
   await $.command.run({ command: 'margin', args: 'show' } as never)
   expect(await band.find({ key: 'sketch' })).toBeDefined()
+  // The Hide button is for this session only; /margin hide is for later ones too.
+  await band.press({ key: 'hide' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await band.find({ key: 'hl-yellow' })).toBeDefined()
+  await $.command.run({ command: 'margin', args: 'hide' } as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await band.find({ key: 'show' })).toBeDefined()
   await band.unmount()
 })
 

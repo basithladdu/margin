@@ -48,6 +48,21 @@ The app is for Windows. The mod runs wherever Claude Code runs on your own compu
 - **Just the page** hides everything else. Esc brings it back.
 - **Find** searches every notebook.
 - Double-click a notebook or section to rename it. Right-click for its colour.
+- Everything works from the keyboard, highlighting included. Press **?** for the list.
+
+## Speed
+
+Measured on one Windows 11 laptop, against the first build of the app.
+
+| | Before | Now |
+|---|---|---|
+| Open a 528 MB chat | 2.5 s | 0.18 s |
+| Search recent chats with the shortcut, when the text is in none of them | 11.3 s for 24 chats | 0.4 to 1.9 s for 60 chats |
+| Move the pen on a page with 300 strokes | 25.7 ms | 0.1 ms |
+| Memory, with 410 chats | 229 to 307 MB | 101 MB |
+| Start, until your chats are listed | 0.21 s | 0.16 s |
+
+The first start is about as fast as before. After it, Margin goes through your chats once in the background to learn where the messages are. That took 17 seconds for 250 chats, and the big gains come after it. Try it yourself: `bun bench.ts` in `app`.
 
 ## In Claude Code
 
@@ -59,7 +74,7 @@ The app is for Windows. The mod runs wherever Claude Code runs on your own compu
 | Mark where you stopped reading | **Stopped here**. **Resume** shows what came after |
 | Underline, strike, erase, quote | **More** |
 | See everything | **Notebook** opens the app, or the notes beside the chat when the app is not installed |
-| Hide the row | **Hide**, or `/margin hide`. `/margin show` brings it back |
+| Hide the row | **Hide** folds it for this session. `/margin hide` keeps it folded in new ones too. **Show Margin** or `/margin show` brings it back |
 
 ## Settings
 
@@ -110,7 +125,7 @@ site/       margin.wedevit.in
 mock/       the design sketch the app was built from
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). See also [what changed](CHANGELOG.md) and [what we learned from 100 other projects](docs/what-we-learned.md).
 
 ## License
 

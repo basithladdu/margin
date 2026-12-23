@@ -16,7 +16,7 @@ writeFileSync(at('dist/index.html'), html)
 console.log('page', Math.round(html.length / 1024), 'KB')
 if (!process.argv.includes('--page')) {
   const flags = process.platform === 'win32' ? [`--windows-icon=${at('ui/margin.ico')}`, '--windows-title=Margin', '--windows-description=Highlights and notes from your AI chats'] : []
-  const p = Bun.spawnSync(['bun', 'build', '--compile', '--minify', at('src/main.ts'), '--outfile', at('dist/Margin.exe'), ...flags], { stdout: 'inherit', stderr: 'inherit' })
+  const p = Bun.spawnSync(['bun', 'build', '--compile', '--minify', '--bytecode', '--format=esm', at('src/main.ts'), '--outfile', at('dist/Margin.exe'), ...flags], { stdout: 'inherit', stderr: 'inherit' })
   if (!p.success) process.exit(1)
   if (process.platform === 'win32') {
     // Bun leaves the exe a console program, which opens a black window beside Margin.

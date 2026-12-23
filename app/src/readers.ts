@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { Lines, type Rule, type Spots } from './lines'
 import type { AppId } from './model'
 
 export type Chat = { app: AppId; id: string; title: string; project: string; cwd: string; at: number }
@@ -50,9 +51,20 @@ const list = async (d: string) => {
     return []
   }
 }
-async function inFours<T, R>(xs: T[], f: (x: T) => Promise<R | null>): Promise<R[]> {
+// Which lines can hold a message, judged from the raw bytes; then whether they do.
+const N = (s: string) => Buffer.from(s)
+const [USER, BOT, TEXT, TOOL, MESSAGE, AGU, AGB] = ['"type":"user"', '"type":"assistant"', '"type":"text"', '"type":"tool_result"', '"type":"message"', '"USER_INPUT"', '"PLANNER_RESPONSE"'].map(N) as [Buffer, Buffer, Buffer, Buffer, Buffer, Buffer, Buffer]
+const RULES: Record<'claude' | 'codex' | 'antigravity', Rule> = {
+  claude: { keep: l => (l.includes(BOT) ? l.includes(TEXT) : l.includes(USER) && (!l.includes(TOOL) || l.includes(TEXT))), has: r => claudeMsgs([r]).length > 0 },
+  codex: { keep: l => l.includes(MESSAGE), has: r => codexMsgs([r]).length > 0 },
+  antigravity: { keep: l => l.includes(AGB) || l.includes(AGU), has: r => agMsgs([r]).length > 0 },
+}
+const MSGS = { claude: claudeMsgs, codex: codexMsgs, antigravity: agMsgs }
+
+async function inBatches<T, R>(xs: T[], f: (x: T) => Promise<R | null>): Promise<R[]> {
   const out: R[] = []
-  for (let i = 0; i < xs.length; i += 4) for (const r of await Promise.all(xs.slice(i, i + 4).map(x => f(x).catch(() => null)))) if (r) out.push(r)
+  const N = 24
+  for (let i = 0; i < xs.length; i += N) for (const r of await Promise.all(xs.slice(i, i + N).map(x => f(x).catch(() => null)))) if (r) out.push(r)
   return out
 }
 
@@ -69,10 +81,11 @@ export function typed(s: string): string {
 function claudeMsgs(rows: any[]): Msg[] {
   const out: Msg[] = []
   for (const l of rows) {
+    if (!l) continue
     if ((l.type !== 'user' && l.type !== 'assistant') || l.isMeta || l.isSidechain || l.isCompactSummary) continue
     const raw = plain(l.message?.content)
     const text = l.type === 'user' ? typed(raw) : raw.trim()
-    if (text) out.push({ id: String(l.uuid ?? out.length), who: l.type === 'user' ? 'me' : 'bot', text, at: time(l.timestamp) })
+    if (text) out.push({ id: String(l.uuid ?? l.timestamp), who: l.type === 'user' ? 'me' : 'bot', text, at: time(l.timestamp) })
   }
   return out
 }
@@ -93,10 +106,11 @@ async function claudeRow(path: string, st: { mtimeMs: number; size: number }, n 
 function codexMsgs(rows: any[]): Msg[] {
   const out: Msg[] = []
   for (const l of rows) {
+    if (!l) continue
     const p = l.payload
     if (l.type !== 'response_item' || p?.type !== 'message' || (p.role !== 'user' && p.role !== 'assistant')) continue
     const text = p.role === 'user' ? (Array.isArray(p.content) ? p.content : []).map((c: any) => typed(String(c?.text ?? ''))).filter(Boolean).join('\n\n') : plain(p.content).trim()
-    if (text) out.push({ id: String(p.id ?? `l${out.length}`), who: p.role === 'user' ? 'me' : 'bot', text, at: time(l.timestamp) })
+    if (text) out.push({ id: String(p.id ?? l.timestamp), who: p.role === 'user' ? 'me' : 'bot', text, at: time(l.timestamp) })
   }
   return out
 }
@@ -119,6 +133,7 @@ async function codexRow(path: string, st: { mtimeMs: number; size: number }, n =
 function agMsgs(rows: any[]): Msg[] {
   const out: Msg[] = []
   for (const l of rows) {
+    if (!l) continue
     const me = l.type === 'USER_INPUT'
     if ((!me && l.type !== 'PLANNER_RESPONSE') || !l.content) continue
     const text = me ? typed(String(l.content)) : String(l.content).trim()
@@ -153,8 +168,15 @@ const json = (s: unknown) => {
 export class Library {
   rows = new Map<string, Row>()
   ready = false
+  private t3: { stamp: string; rows: Row[] } = { stamp: '', rows: [] }
+  private read_ = new Map<string, { m: number; s: number; msgs: Msg[] }>()
+  lines: Lines
   private running: Promise<void> | null = null
-  constructor(private home: string, public cache: Cache = {}) {}
+  /** `last` is the list from the previous run: shown at once, then checked. */
+  constructor(private home: string, public cache: Cache = {}, last: Row[] = [], spots: Spots = {}) {
+    this.lines = new Lines(spots)
+    for (const r of last) this.rows.set(`${r.app}:${r.id}`, r)
+  }
 
   private t3db() {
     return join(this.home, '.t3/userdata/statev2.sqlite')
@@ -176,6 +198,7 @@ export class Library {
   private async scan() {
     const next: Cache = {}
     const rows: Row[] = []
+    const known = this.rows.size > 0
 
     // T3 Code runs Codex underneath, so the same chat is on disk twice. Show T3's copy.
     const build = () => {
@@ -184,10 +207,11 @@ export class Library {
       return map
     }
     const show = () => {
-      if (!this.ready) this.rows = build()
+      if (!this.ready && !known) this.rows = build()
     }
 
-    const t3 = readDb(this.t3db(), d => {
+    const stamp = (await Promise.all(['', '-wal'].map(x => stat(this.t3db() + x).then(s => `${s.mtimeMs}:${s.size}`, () => '')))).join('|')
+    const t3 = stamp === this.t3.stamp ? this.t3.rows : readDb(this.t3db(), d => {
       const projects = new Map(d.query('select project_id id, workspace_root w from projection_projects').all().map((x: any) => [x.id, String(x.w ?? '')]))
       return d
         .query('select thread_id id, title, project_id p, updated_at u, payload_json j from orchestration_v2_projection_threads where deleted_at is null')
@@ -199,36 +223,38 @@ export class Library {
           return [{ app: 't3', id: x.id, title: one(x.title || 'Untitled chat'), project: folder(projects.get(x.p) ?? ''), cwd, at: time(x.u), path: '' }]
         })
     }, [] as Row[])
+    this.t3 = { stamp, rows: t3 }
     rows.push(...t3)
     show()
 
     const codex: string[] = []
     const walk = async (d: string, depth: number) => {
-      for (const e of await list(d)) {
-        if (e.isDirectory() && depth) await walk(join(d, e.name), depth - 1)
-        else if (e.isFile() && e.name.endsWith('.jsonl')) codex.push(join(d, e.name))
-      }
+      const es = await list(d)
+      for (const e of es) if (e.isFile() && e.name.endsWith('.jsonl')) codex.push(join(d, e.name))
+      if (depth) await Promise.all(es.filter(e => e.isDirectory()).map(e => walk(join(d, e.name), depth - 1)))
     }
     await walk(join(this.home, '.codex/sessions'), 3)
     const names = new Map<string, string>()
     try {
       for (const l of parse(await readFile(join(this.home, '.codex/session_index.jsonl'), 'utf8'))) if (l.id && l.thread_name) names.set(l.id, l.thread_name)
     } catch {}
-    const cx = await inFours(codex, p => this.cached(p, codexRow, next))
+    const cx = await inBatches(codex, p => this.cached(p, codexRow, next))
     rows.push(...cx.map(r => (names.has(r.id) ? { ...r, title: one(names.get(r.id)!) } : r)))
     show()
 
     const claude: string[] = []
     const root = join(this.home, '.claude/projects')
-    for (const d of await list(root)) if (d.isDirectory()) for (const f of await list(join(root, d.name))) if (f.isFile() && f.name.endsWith('.jsonl')) claude.push(join(root, d.name, f.name))
-    rows.push(...(await inFours(claude, p => this.cached(p, claudeRow, next))))
+    await Promise.all((await list(root)).filter(d => d.isDirectory()).map(async d => {
+      for (const f of await list(join(root, d.name))) if (f.isFile() && f.name.endsWith('.jsonl')) claude.push(join(root, d.name, f.name))
+    }))
+    rows.push(...(await inBatches(claude, p => this.cached(p, claudeRow, next))))
     show()
 
     for (const v of ['antigravity', 'antigravity-ide', 'antigravity-cli']) {
       const base = join(this.home, '.gemini', v)
       const info = new Map<string, any>(readDb(join(base, 'conversation_summaries.db'), d => d.query('select conversation_id id, title, workspace_uris w, parent_conversation_id p from conversation_summaries').all().map((x: any) => [x.id, x] as const), []))
-      const found = (await list(join(base, 'brain'))).filter(d => d.isDirectory()).map(d => join(base, 'brain', d.name, '.system_generated/logs/transcript.jsonl')).filter(p => existsSync(p))
-      const got = await inFours(found, p =>
+      const found = (await list(join(base, 'brain'))).filter(d => d.isDirectory()).map(d => join(base, 'brain', d.name, '.system_generated/logs/transcript.jsonl')).sort()
+      const got = await inBatches(found, p =>
         this.cached(p, async (path, st) => {
           const { head } = await ends(path, st.size, MORE)
           const m = agMsgs(head)
@@ -268,20 +294,54 @@ export class Library {
           const text = x.role === 'user' ? typed(raw) : raw.trim()
           return text ? [{ id: x.id, who: x.role === 'user' ? 'me' : 'bot', text, at: time(x.c) }] : []
         }), [] as Msg[])
-    const rows = parse(await readFile(row.path, 'utf8'))
-    return app === 'claude' ? claudeMsgs(rows) : app === 'codex' ? codexMsgs(rows) : agMsgs(rows)
+    const { mtimeMs: m, size: s } = await stat(row.path)
+    const had = this.read_.get(row.path)
+    if (had?.m === m && had.s === s) return had.msgs
+    const msgs = MSGS[app](await this.lines.read(row.path, RULES[app]))
+    this.read_.delete(row.path)
+    this.read_.set(row.path, { m, s, msgs })
+    if (this.read_.size > 6) this.read_.delete(this.read_.keys().next().value!)
+    return msgs
+  }
+
+  /** The replies of one chat that hold every one of `words`, without reading the rest. */
+  private async holding(c: Chat, words: string[]): Promise<Msg[]> {
+    const row = this.rows.get(`${c.app}:${c.id}`)
+    if (!row || !words.length) return (await this.read(c.app, c.id)) ?? []
+    if (c.app === 't3')
+      return readDb(this.t3db(), d =>
+        d.query('select message_id id, created_at c, payload_json j from orchestration_v2_projection_messages where thread_id = ? and role = ? and instr(payload_json, ?) > 0 order by created_at, message_id').all(c.id, 'assistant', words[0]!).map((x: any): Msg => ({ id: x.id, who: 'bot', text: String(json(x.j).text ?? ''), at: time(x.c) })), [] as Msg[])
+    const w = words.map(N)
+    return MSGS[c.app](await this.lines.read(row.path, RULES[c.app], l => w.every(x => l.includes(x))))
   }
 
   /** Finds the reply a copied passage came from, newest chats first. */
-  async locate(text: string, limit = 24): Promise<{ chat: Chat; msg: Msg } | null> {
+  async locate(text: string, limit = 60): Promise<{ chat: Chat; msg: Msg } | null> {
     const squash = (s: string) => s.replace(/[\s*_`#>|~-]+/g, '')
     const want = squash(text)
     if (want.length < 8) return null
-    for (const c of this.chats().slice(0, limit)) {
-      const msgs = (await this.read(c.app, c.id).catch(() => null)) ?? []
-      const msg = msgs.findLast(m => m.who === 'bot' && squash(m.text).includes(want))
-      if (msg) return { chat: c, msg }
+    // Plain words read the same in the file as on screen; the longest is the rarest.
+    const words = [...new Set(text.match(/[A-Za-z0-9]{4,}/g) ?? [])].sort((a, b) => b.length - a.length).slice(0, 6)
+    const chats = this.chats().slice(0, limit)
+    for (let i = 0; i < chats.length; i += 4) {
+      const hits = await Promise.all(chats.slice(i, i + 4).map(async chat => {
+        const msgs = await this.holding(chat, words).catch(() => [] as Msg[])
+        const msg = msgs.findLast(m => m.who === 'bot' && squash(m.text).includes(want))
+        return msg ? { chat, msg } : null
+      }))
+      const hit = hits.find(Boolean)
+      if (hit) return hit
     }
     return null
+  }
+
+  /** Goes through the chats once, newest first, so opening and searching them is quick later. */
+  async learn(stop: () => boolean = () => false) {
+    const rows = [...this.rows.values()].filter(r => r.path).sort((a, b) => b.at - a.at)
+    for (const r of rows) {
+      if (stop()) return
+      await this.lines.read(r.path, RULES[r.app as 'claude'], () => false).catch(() => {})
+    }
+    this.lines.forget(new Set(rows.map(r => r.path)))
   }
 }

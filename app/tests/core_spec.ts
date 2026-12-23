@@ -1,7 +1,8 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply, chatKey, find, fresh, newId, page, pageFor, toMarkdown, type Op } from '../src/model'
+import { Lines } from '../src/lines'
 import { Library } from '../src/readers'
 import { bringIn, markFiles, Store } from '../src/store'
 import { AG, CLAUDE, CODEX, home, T3 } from './fixture'
@@ -76,4 +77,28 @@ test('a damaged notebook is set aside and yesterday’s copy is used', () => {
   expect(b.notice).toContain('could not be read')
   expect(readdirSync(dir).some(f => f.startsWith('notebook.unreadable'))).toBe(true)
   expect(existsSync(b.file)).toBe(false)
+})
+
+test('a chat file is read once, then only its new end; a rewritten file is read again', async () => {
+  const f = join(home(), 'chat.jsonl')
+  const row = (n: number | string) => JSON.stringify({ m: n }) + '\n'
+  const rule = { keep: (l: Buffer) => l.includes('"m"'), has: (r: any) => !!r?.m }
+  const lines = new Lines()
+  const all = async () => (await lines.read(f, rule)).map(r => r.m)
+  writeFileSync(f, row(1) + '{"tool":"' + 'x'.repeat(9_000_000) + '"}\n' + row('é2') + '{"m":3')
+  expect(await all()).toEqual([1, 'é2'])
+  const done = lines.spots[f]!.done
+  appendFileSync(f, '}')
+  expect(await all()).toEqual([1, 'é2', 3]) // finished, but no line break yet
+  appendFileSync(f, '\n' + row(4))
+  expect(await all()).toEqual([1, 'é2', 3, 4])
+  expect(lines.spots[f]!.done).toBeGreaterThan(done)
+  expect(JSON.stringify(lines.spots)).not.toContain('tool')
+  writeFileSync(f, row('a') + row('b'.repeat(200)) + row('c'))
+  expect((await all()).length).toBe(3)
+  // Kept between runs, and two readers at once agree.
+  const again = new Lines(JSON.parse(JSON.stringify(lines.spots)))
+  const [x, y] = await Promise.all([again.read(f, rule), again.read(f, rule)])
+  expect(x).toEqual(y)
+  expect(again.changed).toBe(false)
 })

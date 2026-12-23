@@ -1,0 +1,43 @@
+# Runs when a version tag is pushed. Makes a draft; a person publishes it.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install Bun and the pinned packages
+        run: |
+          npm install -g bun@1.3.14
+          bun install --frozen-lockfile --ignore-scripts
+      - name: The tag and the version must match
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Build and test
+        run: |
+          bun run build
+          bun test
+          sha256sum dist/Margin.exe | sed 's# .*# Margin.exe#' > dist/Margin.exe.sha256
+      - name: Record where this file was built
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: app/dist/Margin.exe
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Margin.exe dist/Margin.exe.sha256 --draft --generate-notes

@@ -10,6 +10,7 @@ const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = docum
 const $$ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll(s)] as T[]
 const HI: Mark[] = ['yellow', 'green', 'pink', 'blue', 'orange']
 const INK: [string, string][] = [['#17263f', 'Black'], ['#1f49b6', 'Blue'], ['#d1344f', 'Red'], ['#1c7c4a', 'Green'], ['#c2620c', 'Orange']]
+const NAMES: Record<string, string> = { '#2f7f86': 'Teal', '#b8455f': 'Red', '#d08a1d': 'Gold', '#5b6fb5': 'Blue', '#5f8f4e': 'Green', '#ffd24a': 'Yellow', '#9ad0a0': 'Green', '#f5a9b8': 'Pink', '#a9d3ee': 'Blue', '#ffc37a': 'Orange', '#cfc4f2': 'Purple' }
 const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 type Chat = { app: AppId; id: string; title: string; project: string; at: number }
 type Msg = { id: string; who: 'me' | 'bot'; text: string; at: number }
@@ -127,31 +128,107 @@ function go(pageId: string, focus = '') {
   void queue.then(sync).then(() => (settle(), draw()))
 }
 
+// ---------------------------------------------------------------- keyboard and screen readers
+
+/** How to find a control again after its part of the window is redrawn. */
+function trail(e: Element | null): string {
+  if (!(e instanceof HTMLElement) || e.closest('[contenteditable=true],.rename')) return ''
+  if (e.id) return '#' + e.id
+  const box = e.closest('#rail,#top,#pages,#tray,#desk')
+  const k = ['b', 's', 'p', 'k', 't', 'a', 'c', 'm'].find(k => e.dataset[k] !== undefined)
+  return box && k ? `#${box.id} [data-${k}="${CSS.escape(e.dataset[k]!)}"]` : box && e.classList.length === 1 ? `#${box.id} .${e.className}` : ''
+}
+/** Redraws without losing the place of someone using the keyboard. */
+function keep(f: () => void) {
+  const was = trail(document.activeElement)
+  f()
+  if (was && document.activeElement === document.body) $(was)?.focus({ preventScroll: true })
+}
+/** One Tab stop for a list; arrow keys, Home and End move inside it. */
+function rove(box: HTMLElement, sel: string, across = false) {
+  const stop = (l: HTMLElement[], on?: HTMLElement) => l.forEach(e => (e.tabIndex = e === on ? 0 : -1))
+  const l = $$(sel, box)
+  stop(l, l.find(e => e.matches('[aria-current=true],[aria-selected=true]')) ?? l[0])
+  box.onkeydown = e => {
+    const l = $$(sel, box)
+    const i = l.indexOf(e.target as HTMLElement)
+    const j = e.key === (across ? 'ArrowRight' : 'ArrowDown') ? i + 1 : e.key === (across ? 'ArrowLeft' : 'ArrowUp') ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? l.length - 1 : null
+    if (i < 0 || j === null) return
+    e.preventDefault()
+    const to = l[(j + l.length) % l.length]!
+    stop(l, to)
+    to.focus()
+  }
+}
+let saying: ReturnType<typeof setTimeout>
+/** Tells a screen reader something that is only visible on screen. */
+const say = (s: string, wait = 0) => {
+  clearTimeout(saying)
+  saying = setTimeout(() => ($('#say').textContent = s), wait)
+}
+/** F6 goes round the parts of the window. */
+function nextPart(back: boolean) {
+  const parts = ['#rail', '#top', '#desk', '#pages', '#tray'].map(s => $(s)).filter(e => e.offsetWidth)
+  const i = parts.findIndex(p => p.contains(document.activeElement))
+  const p = parts[(i + (back ? (i < 0 ? 0 : -1) : 1) + parts.length) % parts.length]!
+  ;(p.id === 'desk' ? p : ($$('button,input', p).find(e => e.tabIndex >= 0) ?? p)).focus()
+}
+
 // ---------------------------------------------------------------- message and menu
 
 let timer: ReturnType<typeof setTimeout>
 function toast(m: string, act?: string, fn?: () => void, ms = 5000) {
   const t = $('#toast')
   t.innerHTML = esc(m) + (act ? `<button>${esc(act)}</button>` : '')
-  const hide = () => (t.className = '')
+  const hide = () => {
+    if (t.contains(document.activeElement)) $('#desk').focus({ preventScroll: true })
+    t.className = ''
+  }
   if (act) $('button', t).onclick = () => (hide(), fn?.())
   t.className = 'on'
   clearTimeout(timer)
   timer = setTimeout(hide, ms)
+  // No hurry while someone is on it.
+  const stay = () => clearTimeout(timer)
+  const leave = () => {
+    clearTimeout(timer)
+    timer = setTimeout(hide, ms)
+  }
+  t.onpointerenter = stay
+  t.onpointerleave = leave
+  const b = $('button', t)
+  if (b) (b.onfocus = stay), (b.onblur = leave)
 }
-type Entry = { label: string; run?: () => void; colors?: string[]; pick?: (c: string) => void }
+type Entry = { label: string; run?: () => void; colors?: string[]; pick?: (c: string) => void; stay?: boolean }
+let shut = () => {}
 function menu(at: Element, list: Entry[]) {
   const m = $('#menu')
-  m.innerHTML = list.map((x, i) => (x.colors ? `<div class="sw">${x.colors.map(c => `<button data-c="${c}" data-i="${i}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>` : `<button role="menuitem" data-i="${i}">${esc(x.label)}</button>`)).join('')
+  m.innerHTML = list.map((x, i) => (x.colors ? `<div class="sw">${x.colors.map(c => `<button role="menuitem" data-c="${c}" data-i="${i}" style="background:${c}" aria-label="${NAMES[c] ?? 'Other'}" title="${NAMES[c] ?? ''}"></button>`).join('')}</div>` : `<button role="menuitem" data-i="${i}">${esc(x.label)}</button>`)).join('')
   m.hidden = false
+  const from = trail(at)
+  shut = () => {
+    m.hidden = true
+    if (document.activeElement === document.body || m.contains(document.activeElement)) (at.isConnected ? (at as HTMLElement) : $(from))?.focus()
+  }
   const r = at.getBoundingClientRect()
   m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px'
   m.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8)) + 'px'
   $$('button', m).forEach(b => (b.onclick = () => {
     const x = list[+b.dataset.i!]!
+    if (x.stay) return x.run?.()
     m.hidden = true
     b.dataset.c ? x.pick?.(b.dataset.c) : x.run?.()
+    if (m.hidden && document.activeElement === document.body) (at.isConnected ? (at as HTMLElement) : $(from))?.focus()
   }))
+  m.onkeydown = e => {
+    const l = $$('button', m)
+    const i = l.indexOf(document.activeElement as HTMLElement)
+    const j = ['ArrowDown', 'ArrowRight'].includes(e.key) ? i + 1 : ['ArrowUp', 'ArrowLeft'].includes(e.key) ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? l.length - 1 : null
+    if (e.key === 'Tab') shut()
+    if (j === null && e.key !== 'Tab') return
+    e.preventDefault()
+    if (j !== null) l[(j + l.length) % l.length]!.focus()
+  }
   $('button', m)?.focus()
 }
 function rename(el: HTMLElement, old: string, save: (s: string) => void) {
@@ -191,7 +268,7 @@ function rail() {
   $('#rail').innerHTML =
     `<div id="brand"><i></i><em>Margin</em></div>` +
     S.books.map(b => `<button class="book" style="--c:${b.color}" data-b="${b.id}" aria-label="${esc(b.name)}" aria-current="${V.mode === 'book' && V.book === b.id}"><i></i><b>${esc(b.name)}</b></button>`).join('') +
-    `<button class="quiet" id="addb">Add notebook</button><hr><button class="book" style="--c:#17263f" id="chats" aria-label="Chats" aria-current="${V.mode === 'chats'}"><i></i><b>Chats</b></button><button class="quiet end" id="only">Just the page</button>`
+    `<button class="quiet" id="addb">Add notebook</button><hr><button class="book" style="--c:#17263f" id="chats" aria-label="Chats" aria-current="${V.mode === 'chats'}"><i></i><b>Chats</b></button><button class="quiet end" id="only">Just the page</button><button class="quiet" id="keys">Keyboard</button>`
   for (const e of $$('[data-b]', $('#rail'))) {
     const b = S.books.find(x => x.id === e.dataset.b)!
     e.onclick = () => {
@@ -215,6 +292,8 @@ function rail() {
     rename($(`[data-b="${b.id}"] b`), b.name, name => change({ op: 'set', kind: 'book', id: b.id, patch: { name } }))
   }
   $('#chats').onclick = () => openChats()
+  $('#keys').onclick = () => $<HTMLDialogElement>('#help').showModal()
+  rove($('#rail'), '.book')
   $('#only').onclick = () => {
     V.only = true
     V.mode = 'book'
@@ -222,15 +301,16 @@ function rail() {
     toast('Everything else is hidden', 'Show it', () => ((V.only = false), draw()))
   }
 }
-function top() {
+const top = () => keep(drawTop)
+function drawTop() {
   const t = $('#top')
   if (V.mode === 'chats') {
     const apps = (Object.keys(APP_NAME) as AppId[]).filter(a => chats.some(c => c.app === a))
-    t.innerHTML = `<div class="apps">${['', ...apps].map(a => `<button class="ap" data-a="${a}" aria-pressed="${V.app === a}">${a ? APP_NAME[a as AppId] : 'All'}</button>`).join('')}</div>`
+    t.innerHTML = `<div class="apps" role="group" aria-label="Show chats from">${['', ...apps].map(a => `<button class="ap" data-a="${a}" aria-pressed="${V.app === a}">${a ? APP_NAME[a as AppId] : 'All'}</button>`).join('')}</div>`
     $$('.ap', t).forEach(e => (e.onclick = () => ((V.app = e.dataset.a as AppId), top(), side())))
   } else {
     const b = S.books.find(x => x.id === V.book)
-    t.innerHTML = `<div class="tabs" role="tablist">${(b?.sections ?? []).map(s => `<button class="tab" role="tab" style="--c:${s.color}" data-s="${s.id}" aria-selected="${V.sec === s.id}">${esc(s.name)}</button>`).join('')}<button class="quiet" id="adds">Add section</button></div>`
+    t.innerHTML = `<div class="tabs"><div class="list" role="tablist" aria-label="Sections">${(b?.sections ?? []).map(s => `<button class="tab" role="tab" style="--c:${s.color}" data-s="${s.id}" aria-selected="${V.sec === s.id}" aria-controls="desk">${esc(s.name)}</button>`).join('')}</div><button class="quiet" id="adds">Add section</button></div>`
     for (const e of $$('.tab', t)) {
       const s = b!.sections.find(x => x.id === e.dataset.s)!
       e.onclick = () => {
@@ -252,6 +332,7 @@ function top() {
       draw()
       rename($(`[data-s="${s.id}"]`), s.name, name => change({ op: 'set', kind: 'section', id: s.id, patch: { name } }))
     }
+    rove($('.list', t), '.tab', true)
     $('.tab[aria-selected=true]', t)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }
   const f = document.createElement('input')
@@ -259,17 +340,24 @@ function top() {
   f.placeholder = V.mode === 'chats' ? 'Find a chat' : 'Find in all notebooks'
   f.setAttribute('aria-label', f.placeholder)
   f.value = V.q
-  f.oninput = () => ((V.q = f.value), side())
+  f.oninput = () => {
+    V.q = f.value
+    side()
+    const n = $$('.pg,.ct', $('#pages')).length
+    say(V.q ? (n === 1 ? '1 match' : `${n} matches`) : '', 600)
+  }
   t.append(f)
 }
 const words = (p: Page) => [p.title, ...p.items.map(x => (x.k === 'hl' ? `${x.text} ${x.why ?? ''}` : x.k === 'tx' ? x.text : '')), ...p.stickies.map(s => s.text)].join(' ').toLowerCase()
-function side() {
+const side = () => keep(drawSide)
+function drawSide() {
   const L = $('#pages')
   const q = V.q.trim().toLowerCase()
   if (V.mode === 'chats') {
     const hit = chats.filter(c => (!V.app || c.app === V.app) && (!q || `${c.title} ${c.project}`.toLowerCase().includes(q)))
-    L.innerHTML = (hit.slice(0, 120).map(c => `<button class="ct" data-k="${esc(chatKey(c.app, c.id))}" aria-current="${V.chat?.id === c.id}"><b>${esc(c.title)}</b><small>${APP_NAME[c.app]}${c.project ? `, ${esc(c.project)}` : ''}, ${day(c.at)}</small></button>`).join('') || `<p class="quiet">${chatsReady ? 'No chats match.' : ''}</p>`) + (hit.length > 120 ? `<p class="quiet">${hit.length - 120} older chats. Use Find to reach them.</p>` : '') + (chatsReady ? '' : `<p class="quiet">Looking for chats on this computer. The first time takes a minute or two.</p>`)
+    L.innerHTML = (hit.slice(0, 120).map(c => `<button class="ct" data-k="${esc(chatKey(c.app, c.id))}" aria-current="${V.chat?.id === c.id}"><b>${esc(c.title)}</b><small>${APP_NAME[c.app]}${c.project ? `, ${esc(c.project)}` : ''}, ${day(c.at)}</small></button>`).join('') || `<p class="quiet">${chatsReady ? 'No chats match.' : ''}</p>`) + (hit.length > 120 ? `<p class="quiet">${hit.length - 120} older chats. Use Find to reach them.</p>` : '') + (chatsReady ? '' : `<p class="quiet">Looking for chats on this computer. The first time can take a little while.</p>`)
     $$('.ct', L).forEach(e => (e.onclick = () => openChat(chats.find(c => chatKey(c.app, c.id) === e.dataset.k)!)))
+    rove(L, '.ct')
     return
   }
   if (q) {
@@ -284,11 +372,13 @@ function side() {
       $<HTMLInputElement>('#find').value = keep
       side()
     }))
+    rove(L, '.pg')
     return
   }
   const s = S.books.flatMap(b => b.sections).find(x => x.id === V.sec)
-  L.innerHTML = (s ? `<div class="bar"><button class="add">Add page</button>${V.page ? '<button class="opt">Options</button>' : ''}</div>` : '') + (s?.pages ?? []).map(p => `<button class="pg ${p.sub ? 'sub' : ''}" data-p="${p.id}" aria-current="${V.page === p.id}">${esc(p.title || 'Untitled page')}</button>`).join('')
+  L.innerHTML = (s ? `<div class="bar"><button class="add">Add page</button>${V.page ? '<button class="opt" aria-haspopup="menu">Page options</button>' : ''}</div>` : '') + (s?.pages ?? []).map(p => `<button class="pg ${p.sub ? 'sub' : ''}" data-p="${p.id}" aria-current="${V.page === p.id}">${esc(p.title || 'Untitled page')}</button>`).join('')
   $$('.pg', L).forEach(e => (e.onclick = () => ((V.page = e.dataset.p!), draw())))
+  rove(L, '.pg')
   if (!s) return
   $('.add', L).onclick = () => {
     const p = newPage('')
@@ -316,6 +406,13 @@ const shape = (pts: number[][], size: number, hi?: boolean) => {
   const o = getStroke(pts as any, { size, thinning: hi ? 0 : 0.55, smoothing: 0.6, streamline: 0.5, simulatePressure: !hi })
   return o.length ? 'M' + o.map((p: number[]) => p[0]!.toFixed(1) + ' ' + p[1]!.toFixed(1)).join('L') + 'Z' : ''
 }
+/** A finished stroke never changes, so its outline is worked out once. */
+const shapes = new WeakMap<object, string>()
+const shapeOf = (s: { pts: number[][]; size: number; hi?: boolean }) => {
+  let d = shapes.get(s.pts)
+  if (d === undefined) shapes.set(s.pts, (d = shape(s.pts, s.size, s.hi)))
+  return d
+}
 const color = (c: string) => (c.startsWith('#') ? c : `var(--${c})`)
 const pad = () => parseFloat(getComputedStyle($('#page')).paddingLeft)
 const itemTop = (a: string | null) => (a ? ($(`.line[data-id="${a}"]`)?.offsetTop ?? 0) : 0)
@@ -330,34 +427,72 @@ function place() {
   const p = now()?.p
   if (!p || V.mode !== 'book') return
   const lines = $$('.line[data-id]')
-  const at = new Map(p.items.map(x => [x.id, x.at]))
-  const things = [...p.stickies.map(s => ({ a: s.a, end: s.y + 142, at: s.at })), ...p.strokes.map(s => ({ a: s.a, end: Math.max(...s.pts.map(q => q[1]!)) + 14, at: s.at }))]
-  const before = new Set<string | null>([null])
-  for (const e of lines) {
-    e.style.marginTop = ''
-    const mine = at.get(e.dataset.id!) ?? 0
-    const low = Math.max(0, ...things.filter(t => before.has(t.a) && t.at < mine).map(t => itemTop(t.a) + t.end))
-    if (low > e.offsetTop) e.style.marginTop = Math.ceil((low - e.offsetTop) / 32) * 32 + 'px'
-    before.add(e.dataset.id!)
-  }
   const x0 = pad()
-  let low = 0
-  for (const e of $$('.sticky')) {
-    const s = p.stickies.find(x => x.id === e.dataset.id)!
-    const w = $('#page').clientWidth
-    e.style.left = Math.max(0, Math.min(x0 + s.x, w - e.offsetWidth - 6)) + 'px'
-    e.style.top = itemTop(s.a) + s.y + 'px'
-    low = Math.max(low, itemTop(s.a) + s.y + e.offsetHeight)
+  const wide = $('#page').clientWidth
+  if (p.stickies.length || p.strokes.length) {
+    const made = new Map(p.items.map(x => [x.id, x.at]))
+    const things = [...p.stickies.map(s => ({ a: s.a, end: s.y + 142, at: s.at })), ...p.strokes.map(s => ({ a: s.a, end: lowest(s) + 14, at: s.at }))]
+    for (const e of lines) if (e.style.marginTop) e.style.marginTop = ''
+    // Measure everything first, then change it: going back and forth makes the browser lay the page out each time.
+    const tops = new Map<string | null, number>([[null, 0]])
+    const was = lines.map(e => e.offsetTop)
+    let moved = 0
+    lines.forEach((e, i) => {
+      const id = e.dataset.id!
+      const mine = made.get(id) ?? 0
+      let low = 0
+      for (const t of things) if (t.at < mine && tops.has(t.a)) low = Math.max(low, tops.get(t.a)! + t.end)
+      const y = was[i]! + moved
+      const gap = low > y ? Math.ceil((low - y) / 32) * 32 : 0
+      if (gap) e.style.marginTop = gap + 'px'
+      moved += gap
+      tops.set(id, y + gap)
+    })
+    const top = (a: string | null) => tops.get(a) ?? 0
+    let low = 0
+    const byId = new Map(p.stickies.map(s => [s.id, s]))
+    for (const e of $$('.sticky')) {
+      const s = byId.get(e.dataset.id!)
+      if (!s) continue
+      e.style.left = Math.max(0, Math.min(x0 + s.x, wide - 186 - 6)) + 'px'
+      e.style.top = top(s.a) + s.y + 'px'
+      low = Math.max(low, top(s.a) + s.y + 142)
+    }
+    for (const s of p.strokes) low = Math.max(low, top(s.a) + lowest(s))
+    $('#page').style.minHeight = `max(100%, ${low + 130}px)`
+    ink(top)
+  } else {
+    $('#page').style.minHeight = ''
+    if ($('#ink').firstChild) ink()
   }
-  for (const s of p.strokes) low = Math.max(low, itemTop(s.a) + Math.max(...s.pts.map(q => q[1]!)))
-  $('#page').style.minHeight = `max(100%, ${low + 130}px)`
-  ink()
 }
-function ink(live?: { pts: number[][]; size: number; c: string; hi?: boolean }) {
+const lows = new WeakMap<object, number>()
+const lowest = (s: { pts: number[][] }) => {
+  let n = lows.get(s.pts)
+  if (n === undefined) lows.set(s.pts, (n = s.pts.reduce((m, q) => Math.max(m, q[1]!), 0)))
+  return n
+}
+/** Draws the stroke under the pen alone, at most once per screen refresh. */
+let wet: { pts: number[][]; size: number; c: string; hi?: boolean } | null = null
+let frame = 0
+function live() {
+  frame = 0
+  if (!wet) return
+  let e = $<any>('#wet')
+  if (!e) {
+    e = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    e.id = 'wet'
+    e.setAttribute('transform', `translate(${pad()} 0)`)
+    e.setAttribute('style', `fill:${color(wet.c)};${wet.hi ? 'mix-blend-mode:multiply;opacity:.75' : ''}`)
+    $('#ink').append(e)
+  }
+  e.setAttribute('d', shape(wet.pts, wet.size, wet.hi))
+}
+function ink(top: (a: string | null) => number = itemTop) {
   const p = now()!.p
   const x0 = pad()
-  const one = (s: { id?: string; pts: number[][]; size: number; c: string; hi?: boolean }, y: number) => `<path ${s.id ? `data-id="${s.id}"` : ''} transform="translate(${x0} ${y})" d="${shape(s.pts, s.size, s.hi)}" style="fill:${color(s.c)};${s.hi ? 'mix-blend-mode:multiply;opacity:.75' : ''}"/>`
-  $('#ink').innerHTML = p.strokes.map(s => one(s, itemTop(s.a))).join('') + (live ? one(live, 0) : '')
+  const one = (s: { id?: string; pts: number[][]; size: number; c: string; hi?: boolean }, y: number) => `<path ${s.id ? `data-id="${s.id}"` : ''} transform="translate(${x0} ${y})" d="${shapeOf(s)}" style="fill:${color(s.c)};${s.hi ? 'mix-blend-mode:multiply;opacity:.75' : ''}"/>`
+  $('#ink').innerHTML = p.strokes.map(s => one(s, top(s.a))).join('')
 }
 const sketch = (x: Extract<Item, { k: 'sk' }>) => {
   const k = 4
@@ -369,11 +504,11 @@ const sketch = (x: Extract<Item, { k: 'sk' }>) => {
   return `<svg class="sketch" viewBox="${lo(xs)} ${lo(ys)} ${span(xs)} ${span(ys)}" style="width:${Math.min(420, span(xs))}px" role="img" aria-label="Your sketch">${x.strokes.map((s, i) => { const pts: number[][] = []; for (let j = 0; j + 1 < s.length; j += 2) pts.push([s[j]! * k, s[j + 1]! * k, 0.5]); return `<path d="${shape(pts, 6)}" fill="${esc(x.colors?.[i] ?? '#17263f')}"/>` }).join('')}</svg>`
 }
 function line(x: Item) {
-  const src = x.k !== 'tx' ? `<button class="src" title="Read this chat"><b>${APP_NAME[x.app]}</b>${day(x.at)}</button>` : ''
+  const src = x.k !== 'tx' ? `<button class="src" title="Read this chat"><b>${APP_NAME[x.app]}</b>${day(x.at)}<span class="sr">. Read this chat</span></button>` : ''
   const del = `<button class="x" aria-label="Remove this line">Remove</button>`
   if (x.k === 'tx') return `<div class="line tx" data-id="${x.id}"><div class="ed"></div></div>`
   if (x.k === 'sk') return `<div class="line" data-id="${x.id}">${src}${sketch(x)}${del}</div>`
-  return `<div class="line" data-id="${x.id}">${src}<mark class="${x.color}">${esc(x.text)}</mark><div class="why" contenteditable="true" spellcheck="true" data-ph="Add a note" role="textbox" aria-label="Note">${esc(x.why ?? '')}</div>${del}</div>`
+  return `<div class="line" data-id="${x.id}">${src}<mark class="${x.color}">${esc(x.text)}</mark><span class="sr"> ${x.color}</span><div class="why" contenteditable="true" spellcheck="true" data-ph="Add a note" role="textbox" aria-label="Note">${esc(x.why ?? '')}</div>${del}</div>`
 }
 function paper() {
   const w = now()
@@ -388,7 +523,7 @@ function paper() {
     return
   }
   const p = w.p
-  D.innerHTML = `<div id="page"><h1 contenteditable="true" spellcheck="false" role="textbox" aria-label="Page title" data-ph="Page title">${esc(p.title)}</h1>${p.items.map(line).join('')}<button class="write">Write here</button>${p.stickies.map(s => `<div class="sticky ${s.color}" data-id="${s.id}"><div contenteditable="true" role="textbox" aria-label="Sticky note">${esc(s.text)}</div><button aria-label="Remove note">Remove</button></div>`).join('')}<svg id="ink" aria-hidden="true"></svg></div>`
+  D.innerHTML = `<div id="page"><h1 contenteditable="true" spellcheck="false" role="textbox" aria-label="Page title" data-ph="Page title">${esc(p.title)}</h1>${p.items.map(line).join('')}<button class="write">Write here</button>${p.stickies.map(s => `<div class="sticky ${s.color}" data-id="${s.id}" tabindex="0" role="group" aria-label="Sticky note. Arrow keys move it."><div contenteditable="true" role="textbox" aria-label="Sticky note">${esc(s.text)}</div><button class="rm" aria-label="Remove note">Remove</button><button class="mv" aria-label="Move note" aria-haspopup="menu">Move</button></div>`).join('')}${p.strokes.length ? `<p class="sr">This page has ${p.strokes.length} pen or highlighter strokes.</p>` : ''}<svg id="ink" aria-hidden="true"></svg></div>`
 
   const h = $('h1', D)
   h.onblur = () => h.innerText.trim() !== p.title && (change({ op: 'set', kind: 'page', id: p.id, patch: { title: h.innerText.trim() } }), side())
@@ -487,7 +622,23 @@ function stickies(p: Page) {
     const s = p.stickies.find(x => x.id === e.dataset.id)!
     const t = $('div', e)
     t.onblur = () => t.innerText.trim() !== s.text && change({ op: 'set', kind: 'sticky', id: s.id, patch: { text: t.innerText.trim() } })
-    $('button', e).onclick = () => (change({ op: 'del', kind: 'sticky', id: s.id }), draw(), toast('Note removed', 'Undo', undo, 9000))
+    const shift = (dx: number, dy: number) => {
+      const y = Math.max(0, e.offsetTop + dy)
+      const a = anchor(y)
+      change({ op: 'set', kind: 'sticky', id: s.id, patch: { a, x: Math.max(0, e.offsetLeft + dx) - pad(), y: y - itemTop(a) } })
+      place()
+      tray()
+    }
+    // The same move without dragging: arrow keys on the note, or its Move button.
+    const mv = $('.mv', e)
+    mv.onclick = () => menu(mv, ([['Up', 0, -64], ['Down', 0, 64], ['Left', -64, 0], ['Right', 64, 0]] as const).map(([label, x, y]) => ({ label, stay: true, run: () => shift(x, y) })))
+    e.onkeydown = k => {
+      const d = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, number[]>)[k.key]
+      if (!d || k.target !== e) return
+      k.preventDefault()
+      shift(d[0]! * (k.shiftKey ? 64 : 16), d[1]! * (k.shiftKey ? 64 : 16))
+    }
+    $('.rm', e).onclick = () => (change({ op: 'del', kind: 'sticky', id: s.id }), draw(), toast('Note removed', 'Undo', undo, 9000))
     e.onpointerdown = v => {
       if (v.target !== e) return
       const x = v.clientX - e.offsetLeft
@@ -534,10 +685,12 @@ function pens(p: Page) {
     if (V.tool === 'erase') return rub(e)
     if (!cur) return
     for (const m of e.getCoalescedEvents?.() ?? [e]) cur.pts.push(at(m))
-    ink(cur)
+    wet = cur
+    frame ||= requestAnimationFrame(live)
   }
   svg.onpointerup = svg.onpointercancel = () => {
     drawing = false
+    wet = null
     if (cur) {
       const a = anchor(cur.pts[0]![1]!)
       const y = itemTop(a)
@@ -548,13 +701,14 @@ function pens(p: Page) {
     tray()
   }
 }
-function tray() {
+const tray = () => keep(drawTray)
+function drawTray() {
   const T = $('#tray')
   T.hidden = V.mode === 'chats' || !now()
   if (T.hidden) return
   const tools = [['type', 'Type'], ['pen', 'Pen'], ['hi', 'Highlighter'], ['erase', 'Eraser'], ['note', 'Sticky note']]
   const cols = V.tool === 'pen' ? INK : V.tool === 'hi' ? HI.map(h => [h, h] as const) : []
-  T.innerHTML = tools.map(([k, n]) => `<button class="t" data-t="${k}" aria-pressed="${V.tool === k}">${n}</button>` + (k === V.tool && cols.length ? `<span id="cols">${cols.map(([c, n]) => `<button class="dot ${k}" data-c="${c}" style="background:${color(c)}" aria-label="${n}" aria-pressed="${c === (k === 'pen' ? V.ink : V.hi)}"></button>`).join('')}</span>` : '')).join('') + (undoStack.length ? `<button class="t" id="un">Undo</button>` : '')
+  T.innerHTML = tools.map(([k, n]) => `<button class="t" data-t="${k}" aria-pressed="${V.tool === k}">${n}</button>` + (k === V.tool && cols.length ? `<span id="cols" role="group" aria-label="Colour">${cols.map(([c, n]) => `<button class="dot ${k}" data-c="${c}" style="background:${color(c)}" aria-label="${n}" aria-pressed="${c === (k === 'pen' ? V.ink : V.hi)}"></button>`).join('')}</span>` : '')).join('') + (undoStack.length ? `<button class="t" id="un">Undo</button>` : '')
   $$('[data-t]', T).forEach(e => (e.onclick = () => {
     if (e.dataset.t !== 'note') return void ((V.tool = e.dataset.t!), save(), ($('#desk').className = V.tool === 'type' ? '' : 'draw'), tray())
     const p = now()!.p
@@ -596,14 +750,15 @@ async function openChats() {
   V.q = ''
   V.only = false
   draw()
-  for (;;) {
-    await loadChats().catch(() => {})
+  for (let fast = true; ; fast = false) {
+    await loadChats(fast).catch(() => {})
     if (V.mode !== 'chats') return
-    if (!$<HTMLInputElement>('#find').value) top()
+    if (!V.q && document.activeElement?.id !== 'find') top()
     side()
     if (!V.chat && !msgs.length) chat()
+    if (fast) continue // that was the list from before; now wait for a fresh one
     if (chatsReady) return
-    await new Promise(r => setTimeout(r, 2500))
+    await new Promise(r => setTimeout(r, 1500))
   }
 }
 async function openChat(c: Chat, focus = '') {
@@ -633,9 +788,19 @@ function chat() {
     D.innerHTML = `<div class="empty"><h1>Pick a chat</h1><p>Select any sentence in it and choose a colour. It lands on that chat’s own page in Highlights.</p>${shortcut ? `<p>Reading in the app instead? Copy the sentence, then press ${shortcut}. Margin finds the chat and keeps it. This works while Margin is open.</p>` : ''}</div>`
     return
   }
-  D.innerHTML = `<div class="chat"><h1>${esc(c.title)}</h1><p class="meta">${APP_NAME[c.app]}, ${day(c.at)}<button id="back">${c.app === 'codex' ? 'Open in Codex' : c.app === 'claude' ? 'Continue in Claude Code' : `Open ${APP_NAME[c.app]}`}</button></p>${V.from ? `<button class="quiet more">Show ${V.from} earlier messages</button>` : ''}${msgs.slice(V.from).map(m => `<div class="${m.who}" data-m="${esc(m.id)}">${m.who === 'me' ? `<p>${esc(m.text).replace(/\n/g, '<br>')}</p>` : md(m.text)}</div>`).join('') || '<p class="quiet">Opening the chat.</p>'}</div>`
+  D.innerHTML = `<div class="chat"><h1>${esc(c.title)}</h1><p class="meta">${APP_NAME[c.app]}, ${day(c.at)}<button id="back">${c.app === 'codex' ? 'Open in Codex' : c.app === 'claude' ? 'Continue in Claude Code' : `Open ${APP_NAME[c.app]}`}</button></p>${V.from ? `<button class="quiet more">Show earlier messages (${V.from})</button>` : ''}${msgs.slice(V.from).map(m => `<h2 class="sr">${m.who === 'me' ? 'You' : APP_NAME[c.app]}</h2><div class="${m.who}" data-m="${esc(m.id)}"${m.who === 'bot' ? ' tabindex="-1"' : ''}>${m.who === 'me' ? `<p>${esc(m.text).replace(/\n/g, '<br>')}</p>` : md(m.text)}</div>`).join('') || '<p class="quiet">Opening the chat.</p>'}</div>`
   $('#back').onclick = () => void api('/api/open', { app: c.app, id: c.id }).catch(e => toast(e.message))
-  if ($('.more', D)) $('.more', D).onclick = () => ((V.from = 0), chat())
+  if ($('.more', D)) $('.more', D).onclick = () => {
+    const first = V.from
+    const below = D.scrollHeight - D.scrollTop
+    V.from = Math.max(0, first - 200)
+    chat()
+    D.scrollTop = D.scrollHeight - below
+    ;($('.more', D) ?? D).focus({ preventScroll: true })
+  }
+  const bots = $$('.bot', D)
+  if (bots.length) bots[bots.length - 1]!.tabIndex = 0
+  bots.forEach(b => (b.onkeydown = e => read(b, e)))
   const k = chatKey(c.app, c.id)
   for (const b of S.books) for (const s of b.sections) for (const p of s.pages) for (const x of p.items) if (x.k === 'hl' && chatKey(x.app, x.chat) === k) {
     const first = x.msg ? $$('.bot').filter(e => e.dataset.m === x.msg) : []
@@ -646,6 +811,82 @@ function chat() {
     $(`mark[data-id="${V.focus}"]`)?.scrollIntoView({ block: 'center' })
     V.focus = ''
   } else if (msgs.length) D.scrollTop = D.scrollHeight
+}
+/** Each sentence of a reply, as a range. */
+function sentences(box: HTMLElement): Range[] {
+  const blocks = new Map<Element, Text[]>()
+  const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+  for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) {
+    const b = n.parentElement!.closest('p,li,h3,td,th,pre') ?? box
+    blocks.set(b, [...(blocks.get(b) ?? []), n])
+  }
+  const cut = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+  return [...blocks.values()].flatMap(nodes => {
+    const at = (i: number): [Text, number] => {
+      for (const n of nodes) {
+        if (i <= n.length) return [n, i]
+        i -= n.length
+      }
+      const n = nodes[nodes.length - 1]!
+      return [n, n.length]
+    }
+    return [...cut.segment(nodes.map(n => n.data).join(''))].filter(s => s.segment.trim()).map(s => {
+      const r = document.createRange()
+      r.setStart(...at(s.index))
+      r.setEnd(...at(s.index + s.segment.trimEnd().length))
+      return r
+    })
+  })
+}
+/** Highlighting without a mouse: arrows pick a sentence, Shift adds more, 1 to 5 keep it. */
+let picked: { box: HTMLElement; from: number; to: number } | null = null
+function read(box: HTMLElement, e: KeyboardEvent) {
+  if (e.target !== box || e.ctrlKey || e.altKey || e.metaKey) return
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  const move = e.key === 'j' ? 1 : e.key === 'k' ? -1 : 0
+  const color = HI[+e.key - 1]
+  if (move) {
+    const all = $$('.bot')
+    const to = all[all.indexOf(box) + move]
+    if (!to) return
+    all.forEach(b => (b.tabIndex = b === to ? 0 : -1))
+    to.focus()
+    to.scrollIntoView({ block: 'nearest' })
+  } else if (step) {
+    e.preventDefault()
+    const all = sentences(box)
+    if (!all.length) return
+    const p = picked?.box === box ? picked : null
+    const to = Math.max(0, Math.min(all.length - 1, p ? p.to + step : step > 0 ? 0 : all.length - 1))
+    picked = { box, to, from: p && e.shiftKey ? p.from : to }
+    const [a, b] = [all[Math.min(picked.from, to)]!, all[Math.max(picked.from, to)]!]
+    const r = document.createRange()
+    r.setStart(a.startContainer, a.startOffset)
+    r.setEnd(b.endContainer, b.endOffset)
+    const g = getSelection()!
+    g.removeAllRanges()
+    g.addRange(r)
+    all[to]!.startContainer.parentElement!.scrollIntoView({ block: 'nearest' })
+    say(String(g).trim())
+  } else if (color && picked?.box === box) {
+    const text = String(getSelection()).trim()
+    if (text) void highlight(box, text, color)
+  }
+}
+async function highlight(box: HTMLElement, text: string, color: Mark) {
+  const c = V.chat!
+  pop.hidden = true
+  picked = null
+  getSelection()?.removeAllRanges()
+  try {
+    const k = await api('/api/mark', { app: c.app, id: c.id, msg: box.dataset.m, text, color })
+    paint(box, text, color, k.item)
+    rev = 0
+    toast(`Kept in ${k.title}`, 'See it', () => go(k.page, k.item))
+    void sync()
+  } catch (e) {
+    toast(String((e as Error).message))
+  }
 }
 const pop = $('#pop')
 document.addEventListener('pointerup', e => {
@@ -661,32 +902,20 @@ document.addEventListener('pointerup', e => {
     if (!box) return
     const end = el(range.endContainer)
     if (end !== box && !(range.endOffset === 0)) return toast('Select inside one reply at a time')
-    const c = V.chat!
     const r = range.getBoundingClientRect()
     pop.innerHTML = HI.map(h => `<button class="dot ${h}" data-h="${h}" aria-label="Highlight ${h}"></button>`).join('')
     pop.hidden = false
     pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 220)) + 'px'
     pop.style.top = Math.min(innerHeight - 60, r.bottom + 9) + 'px'
-    $$('[data-h]', pop).forEach(b => (b.onclick = async () => {
-      pop.hidden = true
-      g!.removeAllRanges()
-      try {
-        const k = await api('/api/mark', { app: c.app, id: c.id, msg: box.dataset.m, text, color: b.dataset.h })
-        paint(box, text, b.dataset.h!, k.item)
-        rev = 0
-        toast(`Kept in ${k.title}`, 'See it', () => go(k.page, k.item))
-        void sync()
-      } catch (e) {
-        toast(String((e as Error).message))
-      }
-    }))
+    $$('[data-h]', pop).forEach(b => (b.onclick = () => void highlight(box, text, b.dataset.h as Mark)))
   })
 })
 
 // ---------------------------------------------------------------- everything together
 
 const save = () => editors.forEach(e => e.flush())
-function draw() {
+const draw = () => keep(drawAll)
+function drawAll() {
   save()
   const old = editors
   editors = []
@@ -700,17 +929,24 @@ function draw() {
   side()
   V.mode === 'chats' ? chat() : paper()
   tray()
+  const name = V.mode === 'chats' ? (V.chat?.title ?? 'Chats') : now()?.p.title
+  document.title = name ? `${name} - Margin` : 'Margin'
 }
 addEventListener('keydown', e => {
   const typing = (e.target as HTMLElement).closest?.('input,[contenteditable=true]')
   if (e.key === 'Escape') {
-    if (!$('#menu').hidden) $('#menu').hidden = true
-    else if (typing) (e.target as HTMLElement).blur()
+    if ($<HTMLDialogElement>('#help').open) return
+    if (!$('#menu').hidden) shut()
+    else if (typing) (e.target as HTMLElement).blur(), $('#desk').focus({ preventScroll: true })
     else if (V.only) (V.only = false), draw()
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing && V.mode === 'book') e.preventDefault(), undo()
+  if (e.key === 'F6') e.preventDefault(), nextPart(e.shiftKey)
+  if (e.key === 'F2' && (e.target as HTMLElement).matches('.tab,[data-b]')) e.target!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  if (e.key === '?' && !typing) $<HTMLDialogElement>('#help').showModal()
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') e.preventDefault(), $('#find')?.focus()
 })
+$('#skip').onclick = () => $('#desk').focus()
 document.addEventListener('pointerdown', e => {
   if (!$('#menu').contains(e.target as Node)) $('#menu').hidden = true
 })

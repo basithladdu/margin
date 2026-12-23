@@ -50,7 +50,8 @@ export class Store {
     this.rev++
     this.timer ??= setTimeout(() => this.flush(), 300)
   }
-  flush() {
+  private copied = 0
+  flush(last = false) {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const s = JSON.stringify(this.state)
@@ -59,6 +60,9 @@ export class Store {
       renameSync(f + '.tmp', f)
     }
     put(this.file)
+    // The day's copy does not need every keystroke.
+    if (!last && Date.now() - this.copied < 120_000) return
+    this.copied = Date.now()
     put(join(this.dir, 'backups', `notebook-${new Date().toISOString().slice(0, 10)}.json`))
     for (const b of this.backups().slice(0, -14)) rmSync(join(this.dir, 'backups', b))
   }
