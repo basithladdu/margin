@@ -22,7 +22,7 @@ export type Kind = 'book' | 'section' | 'page' | 'item' | 'sticky' | 'stroke'
 export type Op =
   | { op: 'add'; kind: Kind; in: string | null; value: any; i?: number }
   | { op: 'del'; kind: Kind; id: string }
-  | { op: 'set'; kind: Kind; id: string; patch: Record<string, unknown> }
+  | { op: 'set'; kind: Kind; id: string; patch: Record<string, unknown>; unset?: string[] }
   | { op: 'move'; id: string; to: string; i?: number }
   | { op: 'batch'; ops: Op[] }
 
@@ -134,12 +134,19 @@ export function apply(s: State, o: Op): Op {
       const h = get(s, o.kind, o.id)
       check(o.kind, o.patch)
       const was: Record<string, unknown> = {}
+      // What was not there before is named, because JSON leaves out a value of undefined.
+      const unset: string[] = []
+      for (const k of [...Object.keys(o.patch), ...(o.unset ?? [])]) if (!KEYS[o.kind].includes(k)) throw new Error(`Refused ${o.kind}: ${k}`)
+      const keepOld = (k: string) => (h.list[h.i][k] === undefined ? unset.push(k) : (was[k] = h.list[h.i][k]))
       for (const [k, v] of Object.entries(o.patch)) {
-        if (!KEYS[o.kind].includes(k)) throw new Error(`Refused ${o.kind}: ${k}`)
-        was[k] = h.list[h.i][k]
+        keepOld(k)
         h.list[h.i][k] = v
       }
-      return { op: 'set', kind: o.kind, id: o.id, patch: was }
+      for (const k of o.unset ?? []) {
+        keepOld(k)
+        delete h.list[h.i][k]
+      }
+      return { op: 'set', kind: o.kind, id: o.id, patch: was, ...(unset.length ? { unset } : {}) }
     }
     case 'move': {
       const h = get(s, 'page', o.id)

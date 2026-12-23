@@ -4,27 +4,38 @@ import { dlopen, FFIType, ptr, toArrayBuffer } from 'bun:ffi'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import type { AppId } from './model'
 
 const run = (argv: string[], cwd?: string) => Bun.spawn(argv, { cwd, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
+/** Windows' own programs by full path. A bare name is looked for in the current folder
+ *  first, and that can be a project someone else wrote. */
+const sys = (exe: string) => join(process.env.SystemRoot ?? 'C:/Windows', 'System32', exe)
 /** Through "start", because a program Margin starts itself is closed when Margin closes. */
-const detached = (title: string, ...argv: string[]) => ['cmd.exe', '/c', 'start', title, ...argv]
+const detached = (title: string, ...argv: string[]) => [sys('cmd.exe'), '/c', 'start', title, ...argv]
 const isWin = process.platform === 'win32'
 
 export function openWindow(url: string) {
   if (!isWin) return run([process.platform === 'darwin' ? 'open' : 'xdg-open', url])
   const roots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean) as string[]
   const exe = ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'].flatMap(p => roots.map(r => join(r, p))).find(p => existsSync(p))
-  return run(exe ? detached('Margin notebook', exe, `--app=${url}`, '--window-size=1280,820') : ['rundll32.exe', 'url.dll,FileProtocolHandler', url])
+  return run(exe ? detached('Margin notebook', exe, `--app=${url}`, '--window-size=1280,820') : [sys('rundll32.exe'), 'url.dll,FileProtocolHandler', url])
+}
+
+/** Claude Code from the folders in PATH only, never from the chat's own project folder. */
+function claudePath(): string {
+  const PATH = (process.env.PATH ?? '').split(';').filter(p => isAbsolute(p)).join(';')
+  const exe = Bun.which('claude', { PATH, cwd: join(sys(''), '..') })
+  if (!exe || !isAbsolute(exe)) throw new Error('Claude Code was not found. Install it, then restart Margin.')
+  return exe
 }
 
 /** What to run to show a chat in its own app. Only Codex and Claude Code can open one exact chat. */
-export function openCommand(app: AppId, id: string): string[] {
+export function openCommand(app: AppId, id: string, claude = claudePath): string[] {
   if (!/^[\w-]{8,80}$/.test(id)) throw new Error('Unknown chat')
-  const link = (u: string) => ['rundll32.exe', 'url.dll,FileProtocolHandler', u]
+  const link = (u: string) => [sys('rundll32.exe'), 'url.dll,FileProtocolHandler', u]
   if (app === 'codex') return link(`codex://threads/${id}`)
-  if (app === 'claude') return detached('Claude Code', 'cmd.exe', '/k', 'claude', '--resume', id)
+  if (app === 'claude') return detached('Claude Code', sys('cmd.exe'), '/k', claude(), '--resume', id)
   return link(app === 't3' ? 't3code://' : 'antigravity://')
 }
 export function openChat(app: AppId, id: string, cwd: string) {
@@ -93,7 +104,7 @@ export async function install() {
   const { exe, link } = places()
   mkdirSync(join(exe, '..'), { recursive: true })
   await copyFile(process.execPath, exe)
-  const r = Bun.spawn(['powershell.exe', '-NoProfile', '-Command', '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MARGIN_LNK);$s.TargetPath=$env:MARGIN_EXE;$s.Description="Highlights and notes from your AI chats";$s.Save()'], { env: { ...process.env, MARGIN_LNK: link, MARGIN_EXE: exe }, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe', windowsHide: true })
+  const r = Bun.spawn([sys('WindowsPowerShell/v1.0/powershell.exe'), '-NoProfile', '-Command', '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MARGIN_LNK);$s.TargetPath=$env:MARGIN_EXE;$s.Description="Highlights and notes from your AI chats";$s.Save()'], { env: { ...process.env, MARGIN_LNK: link, MARGIN_EXE: exe }, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe', windowsHide: true })
   if (await r.exited) throw new Error((await new Response(r.stderr).text()).slice(0, 200))
 }
 /** Takes the app away and keeps the notebook. A running exe cannot delete itself, so say where it is. */

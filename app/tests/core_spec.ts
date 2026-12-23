@@ -102,3 +102,15 @@ test('a chat file is read once, then only its new end; a rewritten file is read 
   expect(x).toEqual(y)
   expect(again.changed).toBe(false)
 })
+
+test('undo of something that was not set before survives being sent as JSON', () => {
+  const s = fresh()
+  const p = s.books[1]!.sections[0]!.pages[0]!
+  const sent = (o: Op): Op => JSON.parse(JSON.stringify(o))
+  const back = apply(s, { op: 'set', kind: 'page', id: p.id, patch: { sub: true } })
+  const redo = apply(s, sent(back))
+  expect('sub' in p).toBe(false)
+  apply(s, sent(redo))
+  expect(p.sub).toBe(true)
+  expect(() => apply(s, { op: 'set', kind: 'page', id: p.id, patch: {}, unset: ['id'] })).toThrow()
+})

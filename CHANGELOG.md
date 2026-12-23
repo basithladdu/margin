@@ -13,6 +13,7 @@
 
 **Fixed**
 - Two open Claude Code sessions no longer erase each other's highlights.
+- **Continue in Claude Code** always runs the Claude Code you installed, never a file of that name inside a project.
 
 ## 0.4.0
 

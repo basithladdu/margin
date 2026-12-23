@@ -71,6 +71,7 @@ const key = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('he
 let shortcut = { name: '', stop() {} }
 const listen = () => onShortcut(async text => {
   try {
+    await library.refresh() // the chat may be newer than the last look
     const hit = await library.locate(text)
     if (!hit) return app.tell({ error: text.trim() ? 'That copied text is not in a recent chat.' : 'Copy some text from a chat first.' })
     app.tell(addMark({ store, library }, hit.chat.app, hit.chat.id, { text: text.trim(), color: 'yellow', msg: hit.msg.id }))

@@ -765,12 +765,14 @@ async function openChat(c: Chat, focus = '') {
   Object.assign(V, { mode: 'chats', chat: c, focus, only: false })
   msgs = []
   draw()
+  let got: Msg[] = []
   try {
-    msgs = (await api(`/api/chat?app=${c.app}&id=${encodeURIComponent(c.id)}`)).msgs
+    got = (await api(`/api/chat?app=${c.app}&id=${encodeURIComponent(c.id)}`)).msgs
   } catch (e) {
     toast(String((e as Error).message))
   }
-  if (V.chat !== c) return
+  if (V.chat !== c) return // another chat was opened meanwhile
+  msgs = got
   V.from = Math.max(0, msgs.length - 40)
   const x = focus ? (find(S, 'item', focus) as any)?.list.find((i: Item) => i.id === focus) : null
   if (x) {

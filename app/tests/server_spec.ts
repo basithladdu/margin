@@ -65,6 +65,9 @@ test('bad requests change nothing', async () => {
 })
 test('chat links are exact and never take odd ids', () => {
   expect(openCommand('codex', CODEX)).toContain(`codex://threads/${CODEX}`)
-  expect(openCommand('claude', CLAUDE).slice(-3)).toEqual(['claude', '--resume', CLAUDE])
+  const cmd = openCommand('claude', CLAUDE, () => 'C:\\tools\\claude.exe')
+  expect(cmd.slice(-3)).toEqual(['C:\\tools\\claude.exe', '--resume', CLAUDE])
+  // Full paths, so a claude.cmd or cmd.exe inside a project is never the one that runs.
+  for (const exe of [cmd[0]!, cmd[4]!]) expect(exe).toMatch(/[\\/]System32[\\/]cmd\.exe$/)
   expect(() => openCommand('claude', 'x & calc.exe')).toThrow()
 })
