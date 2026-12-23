@@ -6,6 +6,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Lines, type Rule, type Spots } from './lines'
 import type { AppId } from './model'
+import { Places } from './places'
 
 export type Chat = { app: AppId; id: string; title: string; project: string; cwd: string; at: number }
 export type Msg = { id: string; who: 'me' | 'bot'; text: string; at: number }
@@ -46,7 +47,12 @@ async function ends(path: string, size: number, HEAD: number): Promise<{ head: a
 }
 const list = async (d: string) => {
   try {
-    return await readdir(d, { withFileTypes: true })
+    const all = await readdir(d, { withFileTypes: true })
+    // A folder moved to another drive often leaves a link behind. Follow it.
+    return await Promise.all(all.map(async e => {
+      const to = e.isSymbolicLink() ? await stat(join(d, e.name)).catch(() => null) : null
+      return { name: e.name, isDirectory: () => to?.isDirectory() ?? e.isDirectory(), isFile: () => to?.isFile() ?? e.isFile() }
+    }))
   } catch {
     return []
   }
@@ -173,13 +179,15 @@ export class Library {
   lines: Lines
   private running: Promise<void> | null = null
   /** `last` is the list from the previous run: shown at once, then checked. */
-  constructor(private home: string, public cache: Cache = {}, last: Row[] = [], spots: Spots = {}) {
+  private root: (app: AppId) => string
+  constructor(home: string | Places, public cache: Cache = {}, last: Row[] = [], spots: Spots = {}) {
     this.lines = new Lines(spots)
+    this.root = (typeof home === 'string' ? new Places(home) : home).root
     for (const r of last) this.rows.set(`${r.app}:${r.id}`, r)
   }
 
   private t3db() {
-    return join(this.home, '.t3/userdata/statev2.sqlite')
+    return join(this.root('t3'), 'userdata/statev2.sqlite')
   }
 
   private async cached(path: string, make: (p: string, st: { mtimeMs: number; size: number }) => Promise<Row | null>, next: Cache) {
@@ -193,6 +201,12 @@ export class Library {
   /** Looks for new and changed chats. Unchanged files are not opened again. */
   refresh() {
     return (this.running ??= this.scan().finally(() => (this.running = null)))
+  }
+
+  /** After a folder was changed: let a running look finish, then look again. */
+  async again() {
+    await this.running?.catch(() => {})
+    await this.refresh()
   }
 
   private async scan() {
@@ -210,7 +224,7 @@ export class Library {
       if (!this.ready && !known) this.rows = build()
     }
 
-    const stamp = (await Promise.all(['', '-wal'].map(x => stat(this.t3db() + x).then(s => `${s.mtimeMs}:${s.size}`, () => '')))).join('|')
+    const stamp = (await Promise.all(['', '-wal'].map(x => stat(this.t3db() + x).then(s => `${s.mtimeMs}:${s.size}`, () => '')))).join('|') + this.t3db()
     const t3 = stamp === this.t3.stamp ? this.t3.rows : readDb(this.t3db(), d => {
       const projects = new Map(d.query('select project_id id, workspace_root w from projection_projects').all().map((x: any) => [x.id, String(x.w ?? '')]))
       return d
@@ -233,17 +247,17 @@ export class Library {
       for (const e of es) if (e.isFile() && e.name.endsWith('.jsonl')) codex.push(join(d, e.name))
       if (depth) await Promise.all(es.filter(e => e.isDirectory()).map(e => walk(join(d, e.name), depth - 1)))
     }
-    await walk(join(this.home, '.codex/sessions'), 3)
+    await walk(join(this.root('codex'), 'sessions'), 3)
     const names = new Map<string, string>()
     try {
-      for (const l of parse(await readFile(join(this.home, '.codex/session_index.jsonl'), 'utf8'))) if (l.id && l.thread_name) names.set(l.id, l.thread_name)
+      for (const l of parse(await readFile(join(this.root('codex'), 'session_index.jsonl'), 'utf8'))) if (l.id && l.thread_name) names.set(l.id, l.thread_name)
     } catch {}
     const cx = await inBatches(codex, p => this.cached(p, codexRow, next))
     rows.push(...cx.map(r => (names.has(r.id) ? { ...r, title: one(names.get(r.id)!) } : r)))
     show()
 
     const claude: string[] = []
-    const root = join(this.home, '.claude/projects')
+    const root = join(this.root('claude'), 'projects')
     await Promise.all((await list(root)).filter(d => d.isDirectory()).map(async d => {
       for (const f of await list(join(root, d.name))) if (f.isFile() && f.name.endsWith('.jsonl')) claude.push(join(root, d.name, f.name))
     }))
@@ -251,7 +265,7 @@ export class Library {
     show()
 
     for (const v of ['antigravity', 'antigravity-ide', 'antigravity-cli']) {
-      const base = join(this.home, '.gemini', v)
+      const base = join(this.root('antigravity'), v)
       const info = new Map<string, any>(readDb(join(base, 'conversation_summaries.db'), d => d.query('select conversation_id id, title, workspace_uris w, parent_conversation_id p from conversation_summaries').all().map((x: any) => [x.id, x] as const), []))
       const found = (await list(join(base, 'brain'))).filter(d => d.isDirectory()).map(d => join(base, 'brain', d.name, '.system_generated/logs/transcript.jsonl')).sort()
       const got = await inBatches(found, p =>

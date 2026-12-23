@@ -50,6 +50,19 @@ The app is for Windows. The mod runs wherever Claude Code runs on your own compu
 - Double-click a notebook or section to rename it. Right-click for its colour.
 - Everything works from the keyboard, highlighting included. Press **?** for the list.
 
+## If you moved something
+
+| You moved | What happens |
+|---|---|
+| The folder of Claude Code, Codex or T3 Code, with the app's own setting (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `T3CODE_HOME`) | Margin follows it. Restart Margin after you change the setting |
+| Any of the four folders, some other way | In **Chats**, press **Chats missing?** and paste the new folder. Margin checks it and shows how many chats it found |
+| A folder to another drive, with a link left behind | Nothing to do |
+| A folder to a drive that is not plugged in | Your highlights stay. The chats come back when the drive does |
+| The `claude` program | Margin looks in PATH and the usual install folders |
+| A project folder | You can still read its chats. To continue one in Claude Code, put the folder back |
+| `Margin.exe` | Open it from the new place. The Start menu keeps its own copy |
+| Yourself, to a new computer | Close Margin and copy the `.margin` folder from your user folder to the new one |
+
 ## Speed
 
 Measured on one Windows 11 laptop, against the first build of the app.

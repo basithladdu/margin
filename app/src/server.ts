@@ -2,10 +2,11 @@
 // needs the key made at start-up, so other pages in the browser cannot read chats.
 import { timingSafeEqual } from 'node:crypto'
 import { APP_NAME, chatKey, MARKS, newId, pageFor, type AppId, type Mark, type Op } from './model'
+import type { Places } from './places'
 import type { Library } from './readers'
 import type { Store } from './store'
 
-export type Deps = { store: Store; library: Library; page: string; key: string; version: string; openChat: (app: AppId, id: string, cwd: string) => void; shortcut: () => string; quit?: () => void }
+export type Deps = { store: Store; library: Library; places: Places; page: string; key: string; version: string; openChat: (app: AppId, id: string, cwd: string) => void; shortcut: () => string; quit?: () => void }
 const APPS = Object.keys(APP_NAME)
 
 export function addMark(d: Pick<Deps, 'store' | 'library'>, app: AppId, id: string, m: { text: string; color: Mark; msg?: string }) {
@@ -66,6 +67,15 @@ export function serve(d: Deps, port = 0) {
           case 'GET /api/chats':
             await Promise.race([d.library.refresh(), Bun.sleep(q.has('now') ? 0 : 1500)])
             return json({ ready: d.library.ready, chats: d.library.chats() })
+          case 'GET /api/places':
+            return json({ places: d.places.list() })
+          case 'POST /api/places': {
+            const b = (await req.json()) as any
+            d.places.choose(b.app, String(b.path ?? ''))
+            await d.library.again()
+            void d.library.learn().catch(() => {})
+            return json({ places: d.places.list(), ready: d.library.ready, chats: d.library.chats() })
+          }
           case 'GET /api/chat': {
             const app = q.get('app') as AppId
             const msgs = APPS.includes(app) ? await d.library.read(app, q.get('id') ?? '') : null

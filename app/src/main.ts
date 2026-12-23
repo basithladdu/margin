@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import page from '../dist/index.html' with { type: 'text' }
 import { version } from '../package.json'
+import { Places } from './places'
 import { Library } from './readers'
 import { addMark, serve } from './server'
 import { bringIn, markFiles, stampOf, Store } from './store'
@@ -58,7 +59,8 @@ let last: any = {}
 try {
   if (existsSync(cacheFile)) last = JSON.parse(readFileSync(cacheFile, 'utf8'))
 } catch {}
-const library = last.v === 2 ? new Library(home, last.files, last.rows, last.spots) : new Library(home)
+const places = new Places(home, join(dir, 'settings.json'), process.env.MARGIN_HOME ? {} : process.env)
+const library = last.v === 2 ? new Library(places, last.files, last.rows, last.spots) : new Library(places)
 let saved = ''
 const remember = () => {
   const s = JSON.stringify({ v: 2, files: library.cache, rows: [...library.rows.values()], spots: library.lines.spots })
@@ -79,7 +81,7 @@ const listen = () => onShortcut(async text => {
     app.tell({ error: String((e as Error).message) })
   }
 })
-const app = serve({ store, library, page: page as unknown as string, key, version, openChat, shortcut: () => shortcut.name, quit: () => stop() })
+const app = serve({ store, library, places, page: page as unknown as string, key, version, openChat: (a, id, cwd) => openChat(a, id, cwd, places.one('claude').how === 'chosen' ? { CLAUDE_CONFIG_DIR: places.root('claude') } : {}), shortcut: () => shortcut.name, quit: () => stop() })
 writeFileSync(lock, JSON.stringify({ port: app.server.port, key, pid: process.pid }))
 void show(app.url)
 shortcut = listen()
@@ -89,7 +91,7 @@ if (!installed() && !has('--portable')) void install().catch(e => app.tell({ err
 
 let stamp = ''
 const marks = () => {
-  const files = markFiles(home)
+  const files = markFiles(places.root('claude'))
   const now = stampOf(files)
   if (now === stamp) return
   const chats = new Map(library.chats().filter(c => c.app === 'claude').map(c => [c.id, c]))

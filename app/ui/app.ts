@@ -306,7 +306,8 @@ function drawTop() {
   const t = $('#top')
   if (V.mode === 'chats') {
     const apps = (Object.keys(APP_NAME) as AppId[]).filter(a => chats.some(c => c.app === a))
-    t.innerHTML = `<div class="apps" role="group" aria-label="Show chats from">${['', ...apps].map(a => `<button class="ap" data-a="${a}" aria-pressed="${V.app === a}">${a ? APP_NAME[a as AppId] : 'All'}</button>`).join('')}</div>`
+    t.innerHTML = `<div class="apps" role="group" aria-label="Show chats from">${['', ...apps].map(a => `<button class="ap" data-a="${a}" aria-pressed="${V.app === a}">${a ? APP_NAME[a as AppId] : 'All'}</button>`).join('')}</div><button class="quiet" id="missing">Chats missing?</button>`
+    $('#missing', t).onclick = () => void showPlaces()
     $$('.ap', t).forEach(e => (e.onclick = () => ((V.app = e.dataset.a as AppId), top(), side())))
   } else {
     const b = S.books.find(x => x.id === V.book)
@@ -554,7 +555,7 @@ function paper() {
     }
     $('.src', e).onclick = () => {
       const c = chats.find(c => c.app === x.app && c.id === x.chat)
-      const go = (c?: Chat) => (c ? openChat(c, x.k === 'hl' ? x.id : '') : toast('That chat is not on this computer any more. The highlight stays here.'))
+      const go = (c?: Chat) => (c ? openChat(c, x.k === 'hl' ? x.id : '') : toast('That chat is not where it was. The highlight stays here.', 'Find it', () => void openChats().then(showPlaces), 9000))
       c ? go(c) : void loadChats().then(() => go(chats.find(c => c.app === x.app && c.id === x.chat)))
     }
     $('.x', e).onclick = () => (removeItem(p, x.id), draw(), toast('Removed', 'Undo', undo, 9000))
@@ -761,6 +762,50 @@ async function openChats() {
     await new Promise(r => setTimeout(r, 1500))
   }
 }
+type Place = { app: AppId; path: string; how: 'usual' | 'moved' | 'chosen'; found: boolean }
+/** For people who moved an app's folder: shows where Margin looks, and takes another place. */
+async function showPlaces() {
+  const box = $('#where')
+  const show = (list: Place[], said?: { app: AppId; text: string; bad: boolean }) => {
+    box.innerHTML = list.map(p => {
+      const n = chats.filter(c => c.app === p.app).length
+      const state = p.found ? `${n} ${n === 1 ? 'chat' : 'chats'} found` : 'Nothing found here'
+      return `<form data-a="${p.app}"><label for="w-${p.app}"><b>${APP_NAME[p.app]}</b> <span>${state}</span></label><div><input id="w-${p.app}" value="${esc(p.path)}" spellcheck="false" aria-describedby="s-${p.app}"><button>Look here</button>${p.how === 'chosen' ? '<button type="button" class="back">Usual place</button>' : ''}</div><p id="s-${p.app}" role="status">${said?.app === p.app ? esc(said.text) : ''}</p></form>`
+    }).join('')
+    for (const f of $$<HTMLFormElement>('form', box)) {
+      const app = f.dataset.a as AppId
+      const set = async (path: string) => {
+        const status = $(`#s-${app}`)
+        status.textContent = 'Looking.'
+        try {
+          const r = await api('/api/places', { app, path })
+          chats = r.chats
+          chatsReady = r.ready
+          const n = chats.filter(c => c.app === app).length
+          show(r.places, { app, text: n ? `Found ${n} ${n === 1 ? 'chat' : 'chats'}. Your highlights still point to them.` : 'No chats there yet.', bad: false })
+          $(`#w-${app}`).focus()
+          if (V.mode === 'chats') top(), side()
+        } catch (e) {
+          status.textContent = String((e as Error).message)
+        }
+      }
+      f.onsubmit = e => {
+        e.preventDefault()
+        void set($<HTMLInputElement>('input', f).value)
+      }
+      const back = $('.back', f)
+      if (back) back.onclick = () => void set('')
+    }
+  }
+  try {
+    show((await api('/api/places')).places)
+    const d = $<HTMLDialogElement>('#places')
+    d.onclose = () => $('#missing')?.focus()
+    d.showModal()
+  } catch (e) {
+    toast(String((e as Error).message))
+  }
+}
 async function openChat(c: Chat, focus = '') {
   Object.assign(V, { mode: 'chats', chat: c, focus, only: false })
   msgs = []
@@ -937,7 +982,7 @@ function drawAll() {
 addEventListener('keydown', e => {
   const typing = (e.target as HTMLElement).closest?.('input,[contenteditable=true]')
   if (e.key === 'Escape') {
-    if ($<HTMLDialogElement>('#help').open) return
+    if ($('dialog[open]')) return
     if (!$('#menu').hidden) shut()
     else if (typing) (e.target as HTMLElement).blur(), $('#desk').focus({ preventScroll: true })
     else if (V.only) (V.only = false), draw()

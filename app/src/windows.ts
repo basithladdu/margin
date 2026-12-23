@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import type { AppId } from './model'
 
-const run = (argv: string[], cwd?: string) => Bun.spawn(argv, { cwd, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
+const run = (argv: string[], cwd?: string, env: Record<string, string> = {}) => Bun.spawn(argv, { cwd, env: { ...process.env, ...env }, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
 /** Windows' own programs by full path. A bare name is looked for in the current folder
  *  first, and that can be a project someone else wrote. */
 const sys = (exe: string) => join(process.env.SystemRoot ?? 'C:/Windows', 'System32', exe)
@@ -25,7 +25,9 @@ export function openWindow(url: string) {
 /** Claude Code from the folders in PATH only, never from the chat's own project folder. */
 function claudePath(): string {
   const PATH = (process.env.PATH ?? '').split(';').filter(p => isAbsolute(p)).join(';')
-  const exe = Bun.which('claude', { PATH, cwd: join(sys(''), '..') })
+  // PATH can be older than the last install, so look where the installers put it as well.
+  const usual = [join(homedir(), '.local/bin/claude.exe'), join(process.env.APPDATA ?? homedir(), 'npm/claude.cmd')]
+  const exe = Bun.which('claude', { PATH, cwd: join(sys(''), '..') }) ?? usual.find(p => existsSync(p))
   if (!exe || !isAbsolute(exe)) throw new Error('Claude Code was not found. Install it, then restart Margin.')
   return exe
 }
@@ -38,9 +40,12 @@ export function openCommand(app: AppId, id: string, claude = claudePath): string
   if (app === 'claude') return detached('Claude Code', sys('cmd.exe'), '/k', claude(), '--resume', id)
   return link(app === 't3' ? 't3code://' : 'antigravity://')
 }
-export function openChat(app: AppId, id: string, cwd: string) {
+/** `env` tells Claude Code where its folder is, when the person moved it. */
+export function openChat(app: AppId, id: string, cwd: string, env: Record<string, string> = {}) {
   if (!isWin) throw new Error('Opening a chat from Margin works on Windows only for now')
-  run(openCommand(app, id), app === 'claude' && existsSync(cwd) ? cwd : undefined)
+  // Claude Code only continues a chat from the folder it was made in.
+  if (app === 'claude' && cwd && !existsSync(cwd)) throw new Error(`This chat belongs to ${cwd}, which is not there any more. Put that folder back to continue it. You can still read it here.`)
+  run(openCommand(app, id), app === 'claude' && cwd ? cwd : undefined, app === 'claude' ? env : {})
 }
 
 /** One shortcut that works in any app: keep the text that was just copied. Another

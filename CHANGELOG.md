@@ -5,6 +5,7 @@
 **New**
 - A Windows app that keeps highlights, notes and drawings from Claude Code, Codex, T3 Code and Antigravity in one notebook.
 - Copy a sentence in any of them and press Ctrl+Alt+H to keep it.
+- Moved an app's folder? Margin follows the app's own setting, or press **Chats missing?** and show it the new place.
 - Everything works from the keyboard. Press ? in the app for the list.
 
 **Better**

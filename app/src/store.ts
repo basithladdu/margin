@@ -69,8 +69,8 @@ export class Store {
 }
 
 /** Where marks made in Claude Code are: the store Claude Code keeps for the Margin plugin. Read only. */
-export function markFiles(home: string): string[] {
-  const store = join(home, '.claude/plugins/store')
+export function markFiles(claude: string): string[] {
+  const store = join(claude, 'plugins/store')
   return existsSync(store) ? readdirSync(store).filter(f => /^margin_.*\.json$/.test(f)).map(f => join(store, f)) : []
 }
 

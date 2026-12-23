@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 import { Library } from '../src/readers'
+import { Places } from '../src/places'
 import { serve } from '../src/server'
 import { Store } from '../src/store'
 import { openCommand } from '../src/windows'
@@ -14,10 +15,11 @@ const call = (path: string, body?: unknown, headers: Record<string, string> = { 
 
 beforeAll(async () => {
   const h = home()
-  const library = new Library(h)
+  const places = new Places(h, join(h, 'settings.json'))
+  const library = new Library(places)
   await library.refresh()
   store = new Store(join(h, '.margin'))
-  app = serve({ store, library, page: '<p>page', key, version: 'x', openChat: (...a) => void opened.push(a), shortcut: () => '' })
+  app = serve({ store, library, places, page: '<p>page', key, version: 'x', openChat: (...a) => void opened.push(a), shortcut: () => '' })
   base = `http://127.0.0.1:${app.server.port}`
 })
 afterAll(() => {
@@ -70,4 +72,14 @@ test('chat links are exact and never take odd ids', () => {
   // Full paths, so a claude.cmd or cmd.exe inside a project is never the one that runs.
   for (const exe of [cmd[0]!, cmd[4]!]) expect(exe).toMatch(/[\\/]System32[\\/]cmd\.exe$/)
   expect(() => openCommand('claude', 'x & calc.exe')).toThrow()
+})
+
+test('a wrong folder is refused with a reason, and nothing changes', async () => {
+  const before = await (await call('/api/places')).json()
+  expect(before.places.every((p: any) => p.found)).toBe(true)
+  const r = await call('/api/places', { app: 'codex', path: 'C:/Windows' })
+  expect([r.status, (await r.json()).error]).toEqual([400, 'There are no Codex chats in that folder. Look for the one with "sessions" inside it.'])
+  expect(await (await call('/api/places')).json()).toEqual(before)
+  const same = await (await call('/api/places', { app: 'codex', path: before.places.find((p: any) => p.app === 'codex').path })).json()
+  expect(same.chats.filter((c: any) => c.app === 'codex').length).toBe(1)
 })
