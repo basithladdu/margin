@@ -246,6 +246,9 @@ test('compact rows and a hidden start follow the settings', { options: { rowStyl
   await band.press({ key: 'show' })
   expect(await band.find({ type: 'Button', text: /Stopped here/ })).toBeUndefined()
   expect(await band.find({ key: 'mark' })).toBeDefined()
+  // Showing it is for this session only: the next one starts folded again.
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await band.find({ key: 'show' })).toBeDefined()
   await band.unmount()
 })
 

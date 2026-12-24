@@ -374,7 +374,8 @@ async function openNotebook($: EngineInterface) {
   await openFile($, app)
 }
 
-/** Hide folds the row for this session. Only `/margin hide` keeps it folded in later ones. */
+/** Hide folds the row for this session. Only `/margin hide` keeps it folded in later ones.
+ *  With the `startHidden` setting every session starts folded, whatever was shown in the last one. */
 async function setHidden($: EngineInterface, v: boolean, stay = false) {
   await update($, hidden, () => v)
   if (!v || stay) await $.store.set(UI_KEY, { stay: v })
@@ -422,7 +423,7 @@ export const register: Register = (on, options) => {
     const fallback = home ? `${home.replace(/\\/g, '/')}/Documents/Margin Notebook` : ''
     here.dir = cfg.folder ? cfg.folder.replace(/\\/g, '/') : fallback
     const ui = (await $.store.get(UI_KEY)) as { stay?: boolean } | undefined
-    await update($, hidden, () => (typeof ui?.stay === 'boolean' ? ui.stay : cfg.startHidden))
+    await update($, hidden, () => cfg.startHidden || ui?.stay === true)
     await $.command.register({
       name: 'margin',
       description: 'Margin: open the notebook, or hide/show the row above the prompt',
