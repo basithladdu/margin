@@ -11,7 +11,7 @@ You do not need to know the whole project to help. Pick one small thing, change 
    |---|---|---|---|
    | The Windows app | `app/` | `bun run dev` | `bun test` |
    | The Claude Code mod | `hooks/` | `claude --plugin-dir /path/to/margin` | `claude plugin test .` |
-   | The website | `site/` | see its `package.json` | |
+   | The website | `site/` | `npx wrangler dev`, no build step | |
 
 3. For the app, install [Bun](https://bun.sh) 1.3.14 first, then run this inside `app`:
 
