@@ -96,7 +96,7 @@ Change these in Claude Code's config (`/config`, or `pluginConfigs` in `~/.claud
 | Setting | What it does | Default |
 |---|---|---|
 | `rowStyle` | `full` shows words on the buttons, `compact` shows fewer words | `full` |
-| `startHidden` | Start with the row folded into one small button | off |
+| `startHidden` | Every session starts with the row folded into one small button. **Show Margin** opens it for that session only | off |
 | `notebookFolder` | Where the notebook files go | `Documents/Margin Notebook` |
 | `saveNotebook` | Write the HTML and Markdown notebook at all | on |
 | `autoMark` | Sending a message moves your marker to the latest reply | off |

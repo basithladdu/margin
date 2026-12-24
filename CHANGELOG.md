@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- With `startHidden` on, every session starts folded. Before, pressing **Show Margin** once turned the setting off for later sessions.
+
 ## 0.5.0, 24 December 2026
 
 **New**

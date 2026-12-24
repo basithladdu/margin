@@ -24,7 +24,7 @@
     "startHidden": {
       "type": "boolean",
       "title": "Start with the row hidden",
-      "description": "Show only a small Margin button above the prompt until you open it.",
+      "description": "Every session shows only a small Margin button above the prompt until you open it.",
       "default": false
     },
     "rowStyle": {
