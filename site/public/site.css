@@ -23,7 +23,7 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 
 /* one long ruled page */
 main{margin-left:var(--rw);padding:0 40px 0 calc(var(--ml) + 28px);
-  background:linear-gradient(var(--margin),var(--margin)) var(--ml) 0/1.5px 100% no-repeat,linear-gradient(var(--margin),var(--margin)) calc(var(--ml) + 4px) 0/1.5px 100% no-repeat,repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px)}
+  background:linear-gradient(var(--margin),var(--margin)) var(--ml) 0/1.5px 100% no-repeat,linear-gradient(var(--margin),var(--margin)) calc(var(--ml) + 4px) 0/1.5px 100% no-repeat,linear-gradient(transparent 31px,var(--rule) 31px) 0 0/100% 32px}
 main>*{max-width:1000px}
 section{padding-top:128px}
 h1{font-size:clamp(38px,5vw,64px);line-height:64px;font-weight:760;letter-spacing:-.035em;padding-top:32px;text-wrap:balance}
@@ -56,7 +56,7 @@ kbd{font:600 14px Hyper;background:#191b20;border-radius:4px;padding:3px 7px;mar
 
 #book{background:var(--desk)}
 .tabs{display:flex;align-items:flex-end;gap:4px;padding:9px 14px 0;border-bottom:5px solid #ffd24a;font-size:16px}.tabs b,.tabs span{line-height:36px;padding:0 15px;border-radius:7px 7px 0 0}.tabs b{background:#ffd24a;line-height:39px}.tabs span{background:#c4dccf}
-.sheet{flex:1;overflow:auto;padding:0 18px 32px 120px;background:var(--paper) linear-gradient(var(--margin),var(--margin)) 104px 0/1.5px 100% no-repeat;background-image:linear-gradient(var(--margin),var(--margin)),linear-gradient(var(--margin),var(--margin)),repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);background-position:102px 0,106px 0,0 0;background-size:1.5px 100%,1.5px 100%,auto;background-repeat:no-repeat,no-repeat,repeat;background-attachment:local}
+.sheet{flex:1;overflow:auto;padding:0 18px 32px 120px;background:var(--paper) linear-gradient(var(--margin),var(--margin)) 104px 0/1.5px 100% no-repeat;background-image:linear-gradient(var(--margin),var(--margin)),linear-gradient(var(--margin),var(--margin)),linear-gradient(transparent 31px,var(--rule) 31px);background-position:102px 0,106px 0,0 0;background-size:1.5px 100%,1.5px 100%,100% 32px;background-repeat:no-repeat,no-repeat,repeat;background-attachment:local}
 .sheet h3{font-size:25px;line-height:32px;letter-spacing:-.02em;padding:32px 0}
 .line{position:relative;padding-bottom:32px;font-size:17px;line-height:32px;overflow-wrap:anywhere}
 .line mark,.fly mark{padding:0 3px;margin:0 -3px;background:linear-gradient(transparent 14%,var(--h) 14% 88%,transparent 88%)}
