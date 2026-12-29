@@ -4,6 +4,7 @@
 //   node site/test.mjs            the files in site/public
 //   node site/test.mjs https://…  a live copy
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
@@ -11,6 +12,10 @@ import { devices, firefox, webkit } from 'playwright-core'
 
 const dir = join(import.meta.dirname, 'public')
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const sha = f => readFile(join(dir, f)).then(b => createHash('sha256').update(b).digest('hex').slice(0, 8))
+const html = await readFile(join(dir, 'index.html'), 'utf8')
+for (const f of ['site.css', 'site.js']) assert.ok(html.includes(`"${f}?v=${await sha(f)}"`), `${f} changed. Browsers keep the old one until index.html says ${f}?v=${await sha(f)}`)
+assert.ok((await readFile(join(dir, '404.html'), 'utf8')).includes(`/site.css?v=${await sha('site.css')}"`), '404.html needs the new site.css address too')
 const csp = (await readFile(join(dir, '_headers'), 'utf8')).match(/Content-Security-Policy: (.*)/)[1].trim()
 const server = createServer(async (q, r) => {
   const path = new URL(q.url, 'http://x').pathname
@@ -35,7 +40,7 @@ const runs = [
   ['Safari at iPhone size', webkit, devices['iPhone 13'], 'See how to install it'],
 ]
 
-for (const [name, engine, options, button] of runs) {
+async function visit([name, engine, options, button]) {
   const browser = await engine.launch()
   const p = await (await browser.newContext(options)).newPage()
   const errors = [], outside = []
@@ -102,4 +107,8 @@ for (const [name, engine, options, button] of runs) {
   console.log('ok ', name)
   await browser.close()
 }
+// Two at a time: one Firefox and one WebKit.
+await Promise.all([firefox, webkit].map(async engine => {
+  for (const run of runs) if (run[1] === engine) await visit(run)
+}))
 server.close()

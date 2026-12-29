@@ -103,12 +103,16 @@ else {
 }
 
 // On a phone the screenshots scroll sideways: start at the page, not the side menu.
-$$('.shot').forEach(x => x.scrollLeft = 150)
+// Nothing here measures the page before it has been drawn once.
+const drawn = f => requestAnimationFrame(() => setTimeout(f))
+drawn(() => $$('.shot').forEach(x => x.scrollLeft = 150))
 const books = $$('.book')
-const seen = () => { let now = books[0]; for (const b of books) if ($(b.hash).getBoundingClientRect().top < innerHeight * .4) now = b
+let here, due = false
+const seen = () => { due = false; let now = books[0]; for (const b of books) if ($(b.hash).getBoundingClientRect().top < innerHeight * .4) now = b
   if (innerHeight + scrollY > document.documentElement.scrollHeight - 8) now = books.at(-1)
-  books.forEach(b => b === now ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')) }
-addEventListener('scroll', seen, { passive: true }); seen()
+  if (now === here) return
+  here?.removeAttribute('aria-current'); now.setAttribute('aria-current', 'true'); here = now }
+addEventListener('scroll', () => { if (!due) due = true, requestAnimationFrame(seen) }, { passive: true }); drawn(seen)
 $$('.code button').forEach(b => b.onclick = () => navigator.clipboard.writeText($('code', b.parentElement).textContent).then(() => b.textContent = 'Copied', () => b.textContent = 'Press Ctrl+C').then(() => setTimeout(() => b.textContent = 'Copy', 1600)))
 
 // The website is a Margin too: select words, press a colour, find them on your page.
@@ -155,14 +159,15 @@ $$('#pop button').forEach(b => { b.onpointerdown = e => e.preventDefault(); b.on
 } })
 
 // Pen and highlighter on the visitor's page.
-const ink = $('#ink'); let tool = 'type', stroke = null, pts = []
+const ink = $('#ink'); let tool = 'type', stroke = null, pts = [], inked = false
 $$('[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; $$('[data-tool]').forEach(x => x.setAttribute('aria-pressed', x === b)); pad.classList.toggle('inking', tool !== 'type') })
-const spot = e => { const r = pad.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10] }
+const spot = (e, r = pad.getBoundingClientRect()) => [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]
 pad.addEventListener('pointerdown', e => { if (tool === 'type' || e.button) return
   e.preventDefault(); document.activeElement.blur(); pad.setPointerCapture(e.pointerId); pts = [spot(e)]
   stroke = document.createElementNS('http://www.w3.org/2000/svg', 'path'); if (tool === 'marker') stroke.setAttribute('class', 'marker'); ink.append(stroke); trace() })
-pad.addEventListener('pointermove', e => { if (!stroke) return; for (const x of e.getCoalescedEvents?.() ?? [e]) pts.push(spot(x)); trace() })
-for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, () => { stroke = null })
+pad.addEventListener('pointermove', e => { if (!stroke) return; const r = pad.getBoundingClientRect(); for (const x of e.getCoalescedEvents?.() ?? [e]) pts.push(spot(x, r))
+  if (!inked) inked = true, requestAnimationFrame(() => { inked = false; if (stroke) trace() }) })
+for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, () => { if (stroke) trace(); stroke = null })
 function trace() { let d = `M${pts[0]}`; for (let i = 1; i < pts.length - 1; i++) d += `Q${pts[i]} ${(pts[i][0] + pts[i + 1][0]) / 2},${(pts[i][1] + pts[i + 1][1]) / 2}`; stroke.setAttribute('d', d + `L${pts.at(-1)}`) }
 $('#undo').onclick = () => ink.lastChild?.remove()
 

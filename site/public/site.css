@@ -62,8 +62,8 @@ kbd{font:600 14px Hyper;background:#191b20;border-radius:4px;padding:3px 7px;mar
 .line mark,.fly mark{padding:0 3px;margin:0 -3px;background:linear-gradient(transparent 14%,var(--h) 14% 88%,transparent 88%)}
 .src{position:absolute;left:-112px;width:88px;top:8px;text-align:right;font-size:14px;line-height:16px;color:var(--soft)}.src b{display:block;color:var(--ink);font-weight:680}.src:hover b{text-decoration:underline}
 .why{color:var(--pen);display:block;min-height:32px;outline-offset:0}.why:empty:before{content:"Write why it matters";color:#5d6a80}
-.fly{position:absolute;z-index:5;pointer-events:none;font-size:17px;line-height:32px;left:0;top:0;filter:drop-shadow(0 12px 9px rgba(23,38,63,.32))}
-#hand{position:absolute;z-index:6;left:0;top:0;pointer-events:none;opacity:0;transition:transform .7s cubic-bezier(.45,.05,.25,1),opacity .2s}
+.fly{will-change:transform;position:absolute;z-index:5;pointer-events:none;font-size:17px;line-height:32px;left:0;top:0;filter:drop-shadow(0 12px 9px rgba(23,38,63,.32))}
+#hand{will-change:transform;position:absolute;z-index:6;left:0;top:0;pointer-events:none;opacity:0;transition:transform .7s cubic-bezier(.45,.05,.25,1),opacity .2s}
 .flash{animation:flash 1.4s}@keyframes flash{0%,55%{outline:3px solid #9dbcff;outline-offset:2px}100%{outline:3px solid transparent;outline-offset:2px}}
 .under{display:flex;justify-content:space-between;gap:20px;margin-top:12px;line-height:20px;max-width:1080px;min-height:20px}.under button{color:var(--pen);font-weight:640;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
 
@@ -92,7 +92,7 @@ footer{padding:128px 0 64px;color:var(--soft);font-size:16px}
 .tray button{height:40px;padding:0 14px;border-radius:5px;font-size:16px;font-weight:620;white-space:nowrap}.tray button:hover{background:#33466a}.tray [aria-pressed=true],.tray [aria-pressed=true]:hover{background:#fff;color:var(--ink)}.tray :focus-visible{outline-color:#9dbcff;outline-offset:1px}
 #pop{position:absolute;z-index:20;display:flex;gap:5px;padding:6px;border-radius:8px;background:var(--ink);box-shadow:var(--lift)}#pop button{height:36px;padding:0 11px;border-radius:5px;background:var(--h);font-size:15px;font-weight:620;transition:transform .1s}#pop button:active{transform:scale(.92)}#pop :focus-visible{outline-color:#9dbcff}
 main mark[data-id]{background:var(--h)}
-.trip{position:fixed;z-index:30;left:0;top:0;max-width:340px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none;transform-origin:0 0;padding:0 5px;filter:drop-shadow(0 12px 9px rgba(23,38,63,.32))}
+.trip{will-change:transform,opacity;position:fixed;z-index:30;left:0;top:0;max-width:340px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none;transform-origin:0 0;padding:0 5px;filter:drop-shadow(0 12px 9px rgba(23,38,63,.32))}
 
 @media(max-width:1120px){:root{--ml:22px}main{padding-right:26px;padding-left:calc(var(--ml) + 22px)}.note{position:static;margin:0;width:auto;text-align:left;font-size:16px;line-height:32px;padding:0}.note b{display:inline;margin-right:6px}
   .sheet{padding-left:34px;background-position:16px 0,20px 0,0 0}.src{position:static;display:block;width:auto;text-align:left;line-height:32px}.src b{display:inline;margin-right:6px}}

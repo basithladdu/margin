@@ -1,6 +1,6 @@
 {
   "name": "margin",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Highlight Claude's replies in colour, add notes, keep a 'read up to here' marker, sketch, and browse it all in a notebook.",
   "author": {
     "name": "basithladdu",
