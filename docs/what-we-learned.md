@@ -1,16 +1,16 @@
 # What we learned from 100 open source habits
 
-Checked on 23 December 2026. Each row links to the pull request or page it comes from. Numbers in the rows are what that project reported, not measurements of Margin.
+Checked on 23 December 2026, updated on 30 December 2026. Each row links to the pull request or page it comes from. Numbers in the rows are what that project reported, not measurements of Margin.
 
-**Done** now: 42. **Already** there: 14. **Later**, and open for anyone to pick up: 37. **No**, it does not fit: 7.
+**Done** now: 48. **Already** there: 14. **Later**, and open for anyone to pick up: 27. **No**, it does not fit: 11.
 
 ## Speed
 
 | What they did | Who | In Margin |
 |---|---|---|
-| [Lazy-loaded Firebase and Mermaid; startup download fell 31.3% (2.91 to 2.00 MiB)](https://github.com/excalidraw/excalidraw/pull/12274) | excalidraw | Later |
+| [Lazy-loaded Firebase and Mermaid; startup download fell 31.3% (2.91 to 2.00 MiB)](https://github.com/excalidraw/excalidraw/pull/12274) | excalidraw | No |
 | [CI records bundle size and load/pan timings per master build, with a significance test](https://github.com/excalidraw/excalidraw/pull/12469) | excalidraw | Later |
-| [Added a bundle size limit check to CI](https://github.com/excalidraw/excalidraw/pull/6783) | excalidraw | Later |
+| [Added a bundle size limit check to CI](https://github.com/excalidraw/excalidraw/pull/6783) | excalidraw | Done |
 | [Draws the in-progress element on its own canvas so the static scene is not redrawn](https://github.com/excalidraw/excalidraw/pull/8340) | excalidraw | Done |
 | [Throttled the scene render loop to the animation frame rate](https://github.com/excalidraw/excalidraw/pull/5422) | excalidraw | Done |
 | [Fixed a drag slowdown by actually filling the per-element canvas cache](https://github.com/excalidraw/excalidraw/pull/880) | excalidraw | Done |
@@ -27,7 +27,7 @@ Checked on 23 December 2026. Each row links to the pull request or page it comes
 | [Answers resume --last from the state DB first; 139-162 ms became 0.37-0.44 ms](https://github.com/openai/codex/pull/26462) | OpenAI Codex | Done |
 | [Added excludeTurns so resume can page turns instead of loading all of them](https://github.com/openai/codex/pull/19014) | OpenAI Codex | Later |
 | [Watch mode appends new messages in place, about 1 s on a multi-hundred session project](https://github.com/daaain/claude-code-log/pull/318) | claude-code-log | Done |
-| [Documents FTS5 search over its SQLite cache; LIKE over compressed text finds nothing](https://github.com/daaain/claude-code-log/pull/426) | claude-code-log | Later |
+| [Documents FTS5 search over its SQLite cache; LIKE over compressed text finds nothing](https://github.com/daaain/claude-code-log/pull/426) | claude-code-log | No |
 | [Fixed a cache deleted under a running watcher so it rebuilds cleanly](https://github.com/daaain/claude-code-log/pull/445) | claude-code-log | Done |
 | [Rewrote duplicate-ID detection; setContent on a long doc fell from over 4 s to under 200 ms](https://github.com/ueberdosis/tiptap/pull/7407) | Tiptap | No |
 | [Merges only direct child spans, stopping exponential work on nested styles](https://github.com/ueberdosis/tiptap/pull/7008) | Tiptap | Later |
@@ -40,9 +40,9 @@ Checked on 23 December 2026. Each row links to the pull request or page it comes
 | [Docs: bytecode compile moves parsing to build time; tsc starts 2x faster](https://bun.com/docs/compiler/executables) | Bun | Done |
 | [Profile-guided bytecode order file; one large CLI cold start fell 1.0 s to 0.53 s (needs a newer Bun)](https://github.com/oven-sh/bun/pull/43811) | Bun | No |
 | [Docs: the minifier can shrink bundles 80% or more and may run faster](https://bun.com/docs/bundler/minifier) | Bun | Already |
-| [Docs: WAL helps readers, and query() caches prepared statements](https://bun.com/docs/runtime/sqlite) | Bun | Later |
+| [Docs: WAL helps readers, and query() caches prepared statements](https://bun.com/docs/runtime/sqlite) | Bun | No |
 | [Docs: query_only blocks writes but is not a true read-only mode](https://www.sqlite.org/pragma.html) | SQLite | Already |
-| [Docs: memory-mapped I/O can speed reads of large databases](https://www.sqlite.org/mmap.html) | SQLite | Later |
+| [Docs: memory-mapped I/O can speed reads of large databases](https://www.sqlite.org/mmap.html) | SQLite | No |
 | [content-visibility lets the browser skip rendering off-screen content](https://developer.mozilla.org/en-US/docs/Web/CSS/content-visibility) | MDN | Done |
 | [requestIdleCallback queues low-priority work into idle periods](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback) | MDN | Later |
 | [Break long tasks and yield to the main thread so input stays responsive](https://web.dev/articles/optimize-long-tasks) | web.dev | Later |
@@ -55,7 +55,7 @@ Checked on 23 December 2026. Each row links to the pull request or page it comes
 |---|---|---|
 | [Arrow keys move and open/close tree nodes, following the WAI tree pattern](https://github.com/laurent22/joplin/pull/11892) | Joplin | Done |
 | [Tabs: Left/Right move between tabs and wrap; one tab stop](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/) | W3C APG | Done |
-| [Toolbars: one tab stop, arrows move inside, last control remembered](https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/) | W3C APG | Later |
+| [Toolbars: one tab stop, arrows move inside, last control remembered](https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/) | W3C APG | Done |
 | [Roving tabindex: one item tabindex 0, the rest -1](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/) | W3C APG | Done |
 | [Menus: arrows move, Escape closes and returns focus to the opener](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) | W3C APG | Done |
 | [Listbox: arrows, Home/End and type-ahead for long lists](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) | W3C APG | Done |
@@ -66,8 +66,8 @@ Checked on 23 December 2026. Each row links to the pull request or page it comes
 | [Reads live text for each shape visited; media can carry alt text](https://github.com/tldraw/tldraw/pull/5773) | tldraw | Done |
 | [Fixed announcements that read a raw translation key and '0 of N'](https://github.com/tldraw/tldraw/pull/10505) | tldraw | Later |
 | [Focus ring shown for keyboard navigation, not mouse use](https://github.com/tldraw/tldraw/pull/5401) | tldraw | Already |
-| [Announces when the sidebar or note list is hidden or shown](https://github.com/laurent22/joplin/pull/11776) | Joplin | Later |
-| [Replaced a vague 'toggle view/edit' label with state-specific names and announcements](https://github.com/laurent22/joplin/pull/15167) | Joplin | Later |
+| [Announces when the sidebar or note list is hidden or shown](https://github.com/laurent22/joplin/pull/11776) | Joplin | Done |
+| [Replaced a vague 'toggle view/edit' label with state-specific names and announcements](https://github.com/laurent22/joplin/pull/15167) | Joplin | Done |
 | [Fixed dialogs that could not reopen after Escape, and Enter dismissing early](https://github.com/laurent22/joplin/pull/13536) | Joplin | Done |
 | [Raised faded link text contrast from 3.81:1 to 4.53:1](https://github.com/laurent22/joplin/pull/11635) | Joplin | Done |
 | [Named the Settings dialog so screen readers no longer see it unnamed](https://github.com/logseq/logseq/pull/14457) | Logseq | Done |
@@ -101,11 +101,11 @@ Checked on 23 December 2026. Each row links to the pull request or page it comes
 | [Code of conduct can be added from a template](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-code-of-conduct-to-your-project) | GitHub Docs | Done |
 | [Covenant 2.1 defines behaviour and an enforcement ladder](https://contributor-covenant.org/version/2/1/code_of_conduct/) | Contributor Covenant | Done |
 | ['good first issue' label surfaces newcomer tasks](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/encouraging-helpful-contributions-to-your-project-with-labels) | GitHub Docs | Later |
-| [.github/release.yml groups auto-generated release notes by label](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes) | GitHub Docs | Later |
+| [.github/release.yml groups auto-generated release notes by label](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes) | GitHub Docs | Done |
 | [Artifact attestations record where and how a binary was built](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) | GitHub Docs | Done |
 | [Immutable releases lock assets and tags after publishing](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) | GitHub Docs | Later |
 | [Pin third-party actions to full commit SHAs](https://docs.github.com/en/actions/reference/security/secure-use) | GitHub Docs | Done |
-| [dependabot.yml opens version update PRs](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates) | GitHub Docs | Later |
+| [dependabot.yml opens version update PRs](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates) | GitHub Docs | Done |
 | [bun audit checks the lockfile against npm advisories](https://bun.com/docs/pm/cli/audit) | Bun | Done |
 | [CODEOWNERS requests review from named owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) | GitHub Docs | No |
 | [Keep a Changelog: Unreleased section, grouped human-written entries](https://keepachangelog.com/en/1.1.0/) | keepachangelog.com | Done |

@@ -148,7 +148,9 @@ function keep(f: () => void) {
 function rove(box: HTMLElement, sel: string, across = false) {
   const stop = (l: HTMLElement[], on?: HTMLElement) => l.forEach(e => (e.tabIndex = e === on ? 0 : -1))
   const l = $$(sel, box)
-  stop(l, l.find(e => e.matches('[aria-current=true],[aria-selected=true]')) ?? l[0])
+  stop(l, l.find(e => e.matches('[aria-current=true],[aria-selected=true],[aria-pressed=true]')) ?? l[0])
+  // Tab comes back to the one used last, also after a click or a redraw.
+  for (const e of l) e.onfocus = () => stop($$(sel, box), e)
   box.onkeydown = e => {
     const l = $$(sel, box)
     const i = l.indexOf(e.target as HTMLElement)
@@ -298,8 +300,13 @@ function rail() {
     V.only = true
     V.mode = 'book'
     draw()
-    toast('Everything else is hidden', 'Show it', () => ((V.only = false), draw()))
+    toast('Everything else is hidden', 'Show it', showAll)
   }
+}
+function showAll() {
+  V.only = false
+  draw()
+  say('Notebooks, sections and pages are showing again')
 }
 const top = () => keep(drawTop)
 function drawTop() {
@@ -356,7 +363,7 @@ function drawSide() {
   const q = V.q.trim().toLowerCase()
   if (V.mode === 'chats') {
     const hit = chats.filter(c => (!V.app || c.app === V.app) && (!q || `${c.title} ${c.project}`.toLowerCase().includes(q)))
-    L.innerHTML = (hit.slice(0, 120).map(c => `<button class="ct" data-k="${esc(chatKey(c.app, c.id))}" aria-current="${V.chat?.id === c.id}"><b>${esc(c.title)}</b><small>${APP_NAME[c.app]}${c.project ? `, ${esc(c.project)}` : ''}, ${day(c.at)}</small></button>`).join('') || `<p class="quiet">${chatsReady ? 'No chats match.' : ''}</p>`) + (hit.length > 120 ? `<p class="quiet">${hit.length - 120} older chats. Use Find to reach them.</p>` : '') + (chatsReady ? '' : `<p class="quiet">Looking for chats on this computer. The first time can take a little while.</p>`)
+    L.innerHTML = (hit.slice(0, 120).map(c => `<button class="ct" data-k="${esc(chatKey(c.app, c.id))}" aria-current="${V.chat?.id === c.id}"><b>${esc(c.title)}</b><small>${APP_NAME[c.app]}${c.project ? `, ${esc(c.project)}` : ''}, ${day(c.at)}</small></button>`).join('') || `<p class="quiet">${!chatsReady ? '' : chats.length ? 'No chats match.' : 'No chats yet.'}</p>`) + (hit.length > 120 ? `<p class="quiet">${hit.length - 120} older chats. Use Find to reach them.</p>` : '') + (chatsReady ? '' : `<p class="quiet">Looking for chats on this computer. The first time can take a little while.</p>`)
     $$('.ct', L).forEach(e => (e.onclick = () => openChat(chats.find(c => chatKey(c.app, c.id) === e.dataset.k)!)))
     rove(L, '.ct')
     return
@@ -735,6 +742,7 @@ function drawTray() {
     tray()
   }))
   if ($('#un')) $('#un').onclick = undo
+  rove(T, 'button', true)
   const r = $('#desk').getBoundingClientRect()
   T.style.left = Math.max(6, r.left + (r.width - T.offsetWidth) / 2) + 'px'
 }
@@ -784,7 +792,7 @@ async function showPlaces() {
           const n = chats.filter(c => c.app === app).length
           show(r.places, { app, text: n ? `Found ${n} ${n === 1 ? 'chat' : 'chats'}. Your highlights still point to them.` : 'No chats there yet.', bad: false })
           $(`#w-${app}`).focus()
-          if (V.mode === 'chats') top(), side()
+          if (V.mode === 'chats') top(), side(), V.chat || chat()
         } catch (e) {
           status.textContent = String((e as Error).message)
         }
@@ -831,6 +839,10 @@ function chat() {
   const D = $('#desk')
   D.className = ''
   const c = V.chat
+  if (!c && chatsReady && !chats.length) {
+    D.innerHTML = `<div class="empty"><h1>No chats on this computer yet</h1><p>Margin shows your chats from Claude Code, Codex, T3 Code and Antigravity. Start a chat in one of them and it appears here.</p><p>Already have chats? If you moved an app’s folder, press Chats missing? at the top and show Margin where it is.</p></div>`
+    return
+  }
   if (!c) {
     D.innerHTML = `<div class="empty"><h1>Pick a chat</h1><p>Select any sentence in it and choose a colour. It lands on that chat’s own page in Highlights.</p>${shortcut ? `<p>Reading in the app instead? Copy the sentence, then press ${shortcut}. Margin finds the chat and keeps it. This works while Margin is open.</p>` : ''}</div>`
     return
@@ -979,13 +991,13 @@ function drawAll() {
   const name = V.mode === 'chats' ? (V.chat?.title ?? 'Chats') : now()?.p.title
   document.title = name ? `${name} - Margin` : 'Margin'
 }
-addEventListener('keydown', e => {
+window.addEventListener('keydown', e => {
   const typing = (e.target as HTMLElement).closest?.('input,[contenteditable=true]')
   if (e.key === 'Escape') {
     if ($('dialog[open]')) return
     if (!$('#menu').hidden) shut()
     else if (typing) (e.target as HTMLElement).blur(), $('#desk').focus({ preventScroll: true })
-    else if (V.only) (V.only = false), draw()
+    else if (V.only) showAll()
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing && V.mode === 'book') e.preventDefault(), undo()
   if (e.key === 'F6') e.preventDefault(), nextPart(e.shiftKey)

@@ -14,6 +14,8 @@ const html = readFileSync(at('ui/index.html'), 'utf8')
   .replace('/*JS*/', () => js)
 writeFileSync(at('dist/index.html'), html)
 console.log('page', Math.round(html.length / 1024), 'KB')
+// The page was 520 KB in 0.5.0. A sudden jump means a package pulled in something big.
+if (html.length > 650 * 1024) throw new Error('The page grew past 650 KB. Find out what was added, or raise this limit on purpose.')
 if (!process.argv.includes('--page')) {
   const flags = process.platform === 'win32' ? [`--windows-icon=${at('ui/margin.ico')}`, '--windows-title=Margin', '--windows-description=Highlights and notes from your AI chats'] : []
   const p = Bun.spawnSync(['bun', 'build', '--compile', '--minify', '--bytecode', '--format=esm', at('src/main.ts'), '--outfile', at('dist/Margin.exe'), ...flags], { stdout: 'inherit', stderr: 'inherit' })
