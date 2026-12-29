@@ -2,6 +2,11 @@
 
 ## Not released yet
 
+- With no chats on the computer, the app now says so and tells you what to do.
+- The pen row is one Tab stop. The arrow keys move inside it.
+- Coming back from **Just the page** is announced to screen readers.
+- On a phone, the website says that Margin runs on a computer and points to how to install it.
+- Every change is now tested on the website in Firefox and in the engine inside Safari, and the app's types are checked.
 - With `startHidden` on, every session starts folded. Before, pressing **Show Margin** once turned the setting off for later sessions.
 
 ## 0.5.0, 24 December 2026

@@ -167,4 +167,5 @@ function trace() { let d = `M${pts[0]}`; for (let i = 1; i < pts.length - 1; i++
 $('#undo').onclick = () => ink.lastChild?.remove()
 
 // The app is Windows only, so anyone else gets the part that runs for them.
-if (!/Windows/.test(navigator.userAgent)) { const g = $('#get'); g.href = '#mod'; g.textContent = 'Get the Claude Code mod'; $('#size').textContent = 'Works on Mac and Linux. The full notebook app is for Windows.' }
+if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) { const g = $('#get'); g.href = '#install'; g.textContent = 'See how to install it'; $('#size').textContent = 'Margin runs on a computer, not on a phone. You can still try it on this page.' }
+else if (!/Windows/.test(navigator.userAgent)) { const g = $('#get'); g.href = '#mod'; g.textContent = 'Get the Claude Code mod'; $('#size').textContent = 'Works on Mac and Linux. The full notebook app is for Windows.' }
